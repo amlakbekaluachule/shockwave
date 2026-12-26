@@ -52,10 +52,20 @@ const shockText = () => {
 
 function headline() {
   const r = st.res.rows;
-  if (!r.length) return $("headline").textContent = "No supplier in this data names that customer clearly enough to trace the damage.";
+  if (!r.length) {
+    $("headline").textContent = "No supplier in this data names that customer clearly enough to trace the damage.";
+    $("keyfigures").innerHTML = "";
+    return;
+  }
   const total = r.reduce((a, x) => a + x.revenue_change, 0), worst = [...r].sort((a, b) => a.revenue_change_pct - b.revenue_change_pct)[0];
+  const profit = r.reduce((a, x) => a + x.ebit_change, 0), biggest = r[0];
   $("headline").textContent = `${r.length === 1 ? "One supplier loses" : r.length + " suppliers lose"} ${money(-total)} of revenue in the first year. ` +
     (r.length > 1 ? `${nm(worst.k)} is hit hardest, losing ${pct(-worst.revenue_change_pct)} of its sales.` : `${nm(worst.k)} loses ${pct(-worst.revenue_change_pct)} of its sales.`);
+  $("keyfigures").innerHTML =
+    `<div><dd class="neg">${money(total)}</dd><dt>Revenue lost, year one</dt></div>` +
+    `<div><dd class="neg">${money(profit)}</dd><dt>Operating profit lost</dt></div>` +
+    `<div><dd>${r.length}</dd><dt>${r.length === 1 ? "Supplier" : "Suppliers"} hit<span class="kf-sub">Largest: ${esc(nm(biggest.k))}, ${money(biggest.revenue_change)}</span></dt></div>` +
+    `<div><dd class="neg">${pct(worst.revenue_change_pct)}</dd><dt>Hardest hit<span class="kf-sub">${esc(nm(worst.k))}, share of its sales</span></dt></div>`;
 }
 
 // Columns are steps away from the shocked company; circle area is dollars lost.
@@ -78,20 +88,24 @@ function map() {
     c.sort((a, b) => (a.revenue_change || 0) - (b.revenue_change || 0));
     c.forEach((r, j) => pos[r.k] = { x: used.length === 1 ? x0 : x0 + i * step, y: H * (j + .5) / c.length, r: i === 0 ? Math.min(narrow ? 30 : 46, H / c.length / 2.5) : Math.max(6, mx * Math.sqrt(-r.revenue_change / top)), row: r, tier: i });
   });
-  const heat = v => `color-mix(in oklab, var(--red) ${Math.round(Math.min(1, -v / .2) * 85 + 15)}%, var(--bg))`;
+  const heat = v => `color-mix(in oklab, var(--red) ${Math.round(Math.min(1, -v / .2) * 78 + 12)}%, #ffffff)`;
   const edges = D.links.filter(l => pos[D.ids[l.s]] && pos[D.ids[l.c]] && !st.cos.includes(D.ids[l.s])).map(l => {
     const a = pos[D.ids[l.c]], b = pos[D.ids[l.s]], m = (a.x + b.x) / 2, on = t > 0 && Math.abs(st.res.paths.orders[t - 1][l.c] - 1) > 1e-4;
-    return `<path d="M${a.x} ${a.y}C${m} ${a.y} ${m} ${b.y} ${b.x} ${b.y}" fill="none" stroke="${on ? "var(--red)" : "var(--grey)"}" stroke-opacity=".5" stroke-width="${Math.max(1.5, l.w * 22)}"/>`;
+    return `<path d="M${a.x} ${a.y}C${m} ${a.y} ${m} ${b.y} ${b.x} ${b.y}" fill="none" stroke="${on ? "var(--red)" : "var(--line)"}" stroke-opacity="${on ? .45 : .8}" stroke-width="${Math.max(1, l.w * 16)}"/>`;
   }).join("");
   const nodes = Object.entries(pos).map(([k, p]) => {
     if (p.tier === 0) {
       const o = t ? st.res.paths.orders[t - 1][ix(k)] - 1 : 0;
-      return `<g><circle cx="${p.x}" cy="${p.y}" r="${p.r}" fill="var(--blue)"/><text x="${p.x}" y="${p.y + p.r + 17}" text-anchor="middle" style="font-weight:600">${esc(nm(k))}</text><text class="sub" x="${p.x}" y="${p.y + p.r + 33}" text-anchor="middle">orders ${pct(o, 0)}</text></g>`;
+      return `<g><circle cx="${p.x}" cy="${p.y}" r="${p.r}" fill="var(--ink)"/><text x="${p.x}" y="${p.y + p.r + 19}" text-anchor="middle" style="font-weight:600">${esc(nm(k))}</text><text class="sub" x="${p.x}" y="${p.y + p.r + 36}" text-anchor="middle">orders ${pct(o, 0)}</text></g>`;
     }
     const v = frac(k), right = p.x + p.r + 10;
-    return `<g tabindex="0" role="button" data-k="${k}" aria-label="${esc(nm(k))}, sales ${pct(v)}"><circle cx="${p.x}" cy="${p.y}" r="${Math.max(p.r, 14)}" fill="transparent"/><circle cx="${p.x}" cy="${p.y}" r="${p.r}" fill="${v < -1e-4 ? heat(v) : "var(--grey)"}" stroke="${k === st.sel ? "var(--ink)" : "var(--tint)"}" stroke-width="${k === st.sel ? 3 : 2}"/><text x="${right}" y="${p.y - 1}">${esc(nm(k))}</text><text class="sub" x="${right}" y="${p.y + 16}">sales ${pct(v)}</text></g>`;
+    return `<g tabindex="0" role="button" data-k="${k}" aria-label="${esc(nm(k))}, sales ${pct(v)}"><circle cx="${p.x}" cy="${p.y}" r="${Math.max(p.r, 14)}" fill="transparent"/><circle cx="${p.x}" cy="${p.y}" r="${p.r}" fill="${v < -1e-4 ? heat(v) : "var(--track)"}" stroke="${k === st.sel ? "var(--ink)" : "#ffffff"}" stroke-width="${k === st.sel ? 2.5 : 1.5}"/><text x="${right}" y="${p.y - 1}">${esc(nm(k))}</text><text class="sub" x="${right}" y="${p.y + 16}">sales ${pct(v)}</text></g>`;
   }).join("");
-  svg.innerHTML = edges + nodes;
+  const tiers = used.map((c, i) => {
+    const x = pos[c[0].k].x, label = i === 0 ? (st.cos.length > 1 ? "Customers" : "Customer") : i === 1 ? "Direct suppliers" : "Further out";
+    return `<text class="tier" x="${i === 0 ? x : x + 4}" y="16" text-anchor="${i === 0 ? "middle" : "start"}">${label}</text>`;
+  }).join("");
+  svg.innerHTML = tiers + edges + nodes;
   $("qo").textContent = t ? `Quarter ${t} of 8` : "Before the shock";
 }
 
@@ -105,12 +119,13 @@ const METHOD = { tagged: "Machine-readable tag in the filing", table: "Customer 
 
 function detail() {
   const r = st.res.rows.find(x => x.k === st.sel), el = $("detail");
-  if (!r) return el.innerHTML = "<h3>Nothing to show</h3><p>Try a larger customer.</p>";
+  if (!r) return el.innerHTML = "<h3>Nothing to show</h3><p class=\"note\">No supplier is reached by this shock. Try a larger customer.</p>";
   const f = D.fins[r.k], big = Math.max(-r.revenue_change, 1), i = D.ids.indexOf(r.k);
-  const bar = (t, v, c) => `<div class="bar ${c}"><span>${t}</span><i style="width:${Math.min(100, Math.abs(v) / big * 100)}%"></i><b>${money(v, true)}</b></div>`;
+  const bar = (t, v, c) => `<div class="bar ${c}"><span>${t}</span><span class="track"><i style="width:${Math.min(100, Math.abs(v) / big * 100)}%"></i></span><b>${money(v, true)}</b></div>`;
   const hid = D.hidden.filter(h => h.s === r.k), hs = hid.reduce((a, h) => a + h.w, 0);
   const ls = D.links.filter(l => l.s === i && Object.hasOwn(r.by_customer, D.ids[l.c]));
   el.innerHTML = `<h3>${esc(nm(r.k))}</h3><p class="note">${esc(D.groups[r.k])}. Sales of ${money(f.revenue)} in the year to ${f.period}.</p>
+  <p class="detail-actions"><button type="button" class="btn btn-quiet btn-small" data-watch="${r.k}">Watch ${esc(nm(r.k))}</button></p>
   <div class="rows">${bar("Lost revenue", r.revenue_change, "red")}${bar("Lower cost of sales", -r.cogs_change, "blue")}${bar("Lower overheads", -r.opex_change, "blue")}${bar("Operating profit", r.ebit_change, "red")}${bar("Cash after tax", r.cash_change, "red")}</div>
   <p>Each 1% drop in sales has cut its cost of sales by about ${f.cogs_beta.toFixed(2)}% and overheads by ${f.opex_beta.toFixed(2)}%, so profit falls faster than revenue.</p>
   ${ls.map(l => `<p style="margin-bottom:6px"><b>${pct(l.w, l.w * 100 % 1 ? 1 : 0)} of sales come from ${esc(nm(D.ids[l.c]))}.</b> ${METHOD[l.method]}.</p><blockquote>${esc(l.quote)}</blockquote><p class="note"><a href="${esc(l.url)}" target="_blank" rel="noopener">Open the annual report</a>, year to ${l.period}</p>`).join("")}
@@ -141,17 +156,17 @@ function advanced() {
     const { shocks, p } = st.res;
     const sens = A.sensitivity(net, D.fins, shocks, p, [.05, .10, .15, .20, .25, .30, .40]);
     const mx = Math.max(...sens.map(s => -s.revenue_change), 1);
-    $("sens").innerHTML = sens.map(s => `<div class="bar red"><span>Cut ${pct(s.cut, 0)}</span><i style="width:${-s.revenue_change / mx * 100}%"></i><b>${money(s.revenue_change)}</b></div>`).join("");
+    $("sens").innerHTML = sens.map(s => `<div class="bar red"><span>Cut ${pct(s.cut, 0)}</span><span class="track"><i style="width:${-s.revenue_change / mx * 100}%"></i></span><b>${money(s.revenue_change)}</b></div>`).join("");
     $("sens-cap").textContent = `Same shock, rescaled. At the current ${pct(-st.res.size, 0)} cut the model loses ${money(st.res.rows.reduce((a, r) => a + r.revenue_change, 0))} of supplier revenue in year one; the curve shows how nonlinear the inventory and second-round effects make that.`;
     const mc = A.monteCarlo(net, D.fins, shocks, p, { draws: 250, seed: 7 });
     const band = mc.total.revenue_change, eband = mc.total.ebit_change;
     const worst = st.res.rows[0];
     const wband = worst ? mc.companies[worst.k].revenue_change : null;
     $("mc").innerHTML = `<div class="rows">
-      <div class="bar red"><span>Revenue, median</span><i style="width:62%"></i><b>${money(band.p50)}</b></div>
-      <div class="bar"><span>Revenue, 90% band</span><i style="width:100%"></i><b>${money(band.p5)} to ${money(band.p95)}</b></div>
-      <div class="bar red"><span>Profit, median</span><i style="width:62%"></i><b>${money(eband.p50)}</b></div>
-      <div class="bar"><span>Profit, 90% band</span><i style="width:100%"></i><b>${money(eband.p5)} to ${money(eband.p95)}</b></div></div>
+      <div class="bar red"><span>Revenue, median</span><span class="track"><i style="width:62%"></i></span><b>${money(band.p50)}</b></div>
+      <div class="bar"><span>Revenue, 90% band</span><span class="track"><i style="width:100%"></i></span><b>${money(band.p5)} to ${money(band.p95)}</b></div>
+      <div class="bar red"><span>Profit, median</span><span class="track"><i style="width:62%"></i></span><b>${money(eband.p50)}</b></div>
+      <div class="bar"><span>Profit, 90% band</span><span class="track"><i style="width:100%"></i></span><b>${money(eband.p5)} to ${money(eband.p95)}</b></div></div>
       <p class="note">250 draws, seed 7. ${worst ? `For ${esc(nm(worst.k))} alone the revenue band is ${money(wband.p5)} to ${money(wband.p95)} (median ${money(wband.p50)}). ` : ""}The band is about parameter doubt, not a forecast: it does not cover a customer sparing one supplier and ending another's contract.</p>`;
   }, 200);
 }
@@ -165,10 +180,10 @@ function choke() {
   const m = {};
   D.links.forEach(l => { const f = D.fins[D.ids[l.s]], k = D.ids[l.c]; (m[k] ||= { k, v: 0, n: 0 }).v += l.w * f.revenue; m[k].n++; });
   const a = Object.values(m).sort((x, y) => y.v - x.v).slice(0, 14);
-  $("choke").innerHTML = a.map(x => `<button type="button" class="bar blue" data-k="${x.k}"><span>${esc(nm(x.k))}</span><i style="width:${x.v / a[0].v * 100}%"></i><b>${money(x.v)}</b></button>`).join("") + '<p class="note" style="margin-top:12px">Distributors such as WT Micro, Arrow and TD Synnex rank high because they buy to resell. A cut there may only mean the end customer is buying through someone else.</p>';
+  $("choke").innerHTML = a.map(x => `<button type="button" class="bar blue" data-k="${x.k}"><span>${esc(nm(x.k))}</span><span class="track"><i style="width:${x.v / a[0].v * 100}%"></i></span><b>${money(x.v)}</b></button>`).join("") + '<p class="note" style="margin-top:16px">Distributors such as WT Micro, Arrow and TD Synnex rank high because they buy to resell. A cut there may only mean the end customer is buying through someone else.</p>';
 }
 
-const barSet = (id, items, unit) => { const mx = Math.max(...items.map(x => x[1])); $(id).innerHTML = items.map(([t, v, c]) => `<div class="bar ${c}"><span>${t}</span><i style="width:${v / mx * 100}%"></i><b>${v.toFixed(1)} ${unit}</b></div>`).join(""); };
+const barSet = (id, items, unit) => { const mx = Math.max(...items.map(x => x[1])); $(id).innerHTML = items.map(([t, v, c]) => `<div class="bar ${c}"><span>${t}</span><span class="track"><i style="width:${v / mx * 100}%"></i></span><b>${v.toFixed(1)} ${unit}</b></div>`).join(""); };
 function score() {
   const L = B.links, F = B.firms, P = B.profit.median_error;
   $("score-intro").textContent = `The question is conditional: if we knew how much a customer would cut, could we say how much each supplier would lose? Each test uses the customer shares from the previous year’s annual report.`;
@@ -187,10 +202,10 @@ function score() {
 function scatter() {
   const svg = $("scatter"), W = svg.clientWidth, H = svg.clientHeight, l = 46, b = 44, lim = .7, pts = B.links.points;
   const x = v => l + (v + lim) / (2 * lim) * (W - l - 10), y = v => 8 + (1 - (v + 1) / 2) * (H - b - 8), g = v => Math.expm1(v), tk = [-.5, -.25, 0, .5, 1];
-  svg.innerHTML = tk.map(t => { const q = Math.log1p(t), X = x(q), Y = y(q); return `<line x1="${l}" x2="${W - 10}" y1="${Y}" y2="${Y}" stroke="var(--line)" stroke-width="${t ? 1 : 2}"/><text x="${l - 6}" y="${Y + 4}" text-anchor="end">${pct(t, 0)}</text>` + (Math.abs(q) <= lim ? `<line y1="8" y2="${H - b}" x1="${X}" x2="${X}" stroke="var(--line)" stroke-width="${t ? 1 : 2}"/><text x="${X}" y="${H - b + 18}" text-anchor="middle">${pct(t, 0)}</text>` : ""); }).join("")
+  svg.innerHTML = tk.map(t => { const q = Math.log1p(t), X = x(q), Y = y(q); return `<line x1="${l}" x2="${W - 10}" y1="${Y}" y2="${Y}" stroke="var(--line-soft)" stroke-width="${t ? 1 : 2}"/><text x="${l - 6}" y="${Y + 4}" text-anchor="end">${pct(t, 0)}</text>` + (Math.abs(q) <= lim ? `<line y1="8" y2="${H - b}" x1="${X}" x2="${X}" stroke="var(--line-soft)" stroke-width="${t ? 1 : 2}"/><text x="${X}" y="${H - b + 18}" text-anchor="middle">${pct(t, 0)}</text>` : ""); }).join("")
     + `<text x="${(W + l) / 2}" y="${H - 6}" text-anchor="middle">Change in customer’s purchases</text>`
-    + pts.map((p, i) => `<circle data-i="${i}" cx="${x(p.x)}" cy="${y(p.y)}" r="4.5" fill="var(--blue)" fill-opacity=".5" stroke="var(--tint)"/>`).join("")
-    + `<line x1="${x(-lim)}" y1="${y(-lim * B.links.slope)}" x2="${x(lim)}" y2="${y(lim * B.links.slope)}" stroke="var(--red)" stroke-width="2.5"/>`;
+    + pts.map((p, i) => `<circle data-i="${i}" cx="${x(p.x)}" cy="${y(p.y)}" r="4.5" fill="var(--accent)" fill-opacity=".45" stroke="#ffffff"/>`).join("")
+    + `<line x1="${x(-lim)}" y1="${y(-lim * B.links.slope)}" x2="${x(lim)}" y2="${y(lim * B.links.slope)}" stroke="var(--red)" stroke-width="2"/>`;
   svg.onpointermove = e => { const p = pts[e.target.dataset?.i], t = $("tip"); t.hidden = !p; if (p) { t.textContent = `${nm(p.supplier)} selling to ${nm(p.customer)}, year to ${p.period}: customer’s purchases ${pct(g(p.x), 0)}, supplier’s sales to it ${pct(g(p.y), 0)}`; t.style.left = Math.min(innerWidth - 270, e.clientX + 14) + "px"; t.style.top = e.clientY + 14 + "px"; } };
   svg.onpointerleave = () => $("tip").hidden = true;
 }
@@ -201,7 +216,7 @@ function fixed() {
   $("mask-intro").textContent = `Many reports now say “Customer A”. They also print that customer’s share for the year before, and an older report may have named the customer with exactly that share. Matching those fingerprints named ${s.unmasked} hidden customers. Tested on ${s.unmask_checked} cases where the filing gives the name elsewhere, it was right ${s.unmask_right} times. These are the ones in today’s network.`;
   $("masks").tBodies[0].innerHTML = D.unmasked_now.sort((a, b) => b.share - a.share).map(u => `<tr><td>${esc(nm(u.supplier))}</td><td>${esc(nm(u.customer))}${u.method === "likely" ? " (probable)" : ""}</td><td>${pct(u.share)}</td><td>${esc(u.quote)} <a href="${esc(u.url)}" target="_blank" rel="noopener">Filing</a></td></tr>`).join("");
   label($("masks"));
-  $("method").innerHTML = [`Software read ${s.filings.toLocaleString("en-US")} annual reports from ${s.companies} companies and pulled out ${s.links.toLocaleString("en-US")} statements that a customer was a given share of sales. Each keeps its source sentence.`,
+  $("method-list").innerHTML = [`Software read ${s.filings.toLocaleString("en-US")} annual reports from ${s.companies} companies and pulled out ${s.links.toLocaleString("en-US")} statements that a customer was a given share of sales. Each keeps its source sentence.`,
     `A customer’s cut reduces a supplier’s sales by the size of the cut times that customer’s share. The supplier then orders less from its own suppliers, and so on until the effect dies out.`,
     `Costs follow each company’s own history, blended with the group average when its history is thin. On average a 10% drop in sales cuts cost of sales by ${(P.group_betas.cogs_beta * 10).toFixed(1)}% and overheads by ${(P.group_betas.opex_beta * 10).toFixed(1)}%.`,
     `Companies usually close only ${(P.typical * 100).toFixed(0)}% of an unwanted stock pile each quarter. We expected far more. The data said otherwise, so the default follows the data.`,
@@ -214,9 +229,8 @@ function fixed() {
     `Skyworks completed its merger with Qorvo in October 2026. The figures here are from Skyworks’ report before the deal, and Qorvo is left out.`].map(x => `<li>${x}</li>`).join("");
 }
 
-const save = () => { try { localStorage.shock = JSON.stringify({ c: st.cos, size: $("size").value, kind: $("kind").value, len: $("len").value, mood: $("mood").value }); } catch {} };
 function draw() {
-  solve(); headline(); map(); table(); detail(); memo(); advanced(); save();
+  solve(); headline(); map(); table(); detail(); memo(); advanced();
   $("who").value = st.cos.length === 1 ? st.cos[0] : "group";
   $("who").options[$("who").options.length - 1].textContent = list(st.cos.map(nm)); if (st.cos.length > 1) $("who").value = "group";
   document.querySelectorAll("#presets button").forEach((b, i) => b.setAttribute("aria-pressed", PRESETS[i].c.join() === st.cos.join() && PRESETS[i].size === +$("size").value && $("kind").value === "orders"));
@@ -240,8 +254,29 @@ $("play").onclick = () => {
   timer = setInterval(() => { st.q++; $("q").value = st.q; map(); if (st.q >= 8) { clearInterval(timer); timer = null; $("play").textContent = "Play"; } }, 750);
 };
 $("copy").onclick = async () => { try { await navigator.clipboard.writeText($("memo").innerText); $("copied").textContent = "Copied"; } catch { $("copied").textContent = "Select the memo and copy it by hand"; } setTimeout(() => $("copied").textContent = "", 2500); };
-try { const s = JSON.parse(localStorage.shock || "null"); if (s && s.c.every(k => buyers.includes(k))) { st.cos = s.c; for (const k of ["size", "kind", "len", "mood"]) $(k).value = s[k]; } } catch {}
+// No restored state: the page always opens on the published base case
+// (Apple cuts orders 20% for a year) so the headline is reproducible.
 st.q = 4; $("q").value = 4;
 fixed(); choke(); ranking(); score(); draw(); scatter();
 const ro = new ResizeObserver(() => { map(); scatter(); }); ro.observe($("map")); ro.observe($("scatter"));
+// Bridge for account.js: read/apply the current scenario without touching the engine.
+window.ShockwaveUI = {
+  companyName: nm,
+  buyers: () => [...buyers],
+  getScenario: () => ({
+    cos: [...st.cos], size: +$("size").value, kind: $("kind").value,
+    len: $("len").value, mood: $("mood").value,
+    headline: $("headline").textContent, sel: st.sel,
+    label: shockText(),
+  }),
+  applyScenario: sc => {
+    st.cos = sc.cos.filter(k => buyers.includes(k));
+    if (!st.cos.length) st.cos = ["AAPL"];
+    $("size").value = sc.size; $("kind").value = sc.kind;
+    $("len").value = sc.len; $("mood").value = sc.mood; st.sel = null;
+    draw();
+    document.getElementById("model").scrollIntoView();
+  },
+  shockCustomer: k => { st.cos = [k]; st.sel = null; draw(); document.getElementById("model").scrollIntoView(); },
+};
 }

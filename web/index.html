@@ -3,122 +3,312 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Shockwave supply chain risk</title>
-<meta name="claude:search" content="An interactive supply chain stress test for semiconductor companies. Pick a customer, choose how much it cuts orders, and see which suppliers lose revenue, profit and cash. Shows a live map, a ranked damage table, a one-page memo, sources from SEC filings and a scored track record.">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600&display=swap">
+<title>Shockwave — Supply chain stress test</title>
+<meta name="description" content="An interactive supply chain stress test for semiconductor companies. Pick a customer, choose how much it cuts orders, and see which suppliers lose revenue, profit and cash. Built from SEC filings, with a live map, ranked damage table, one-page memo, and a scored track record.">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<header class="band top">
-  <h1>Shockwave</h1>
-  <p>Pick a big customer, cut its orders, and see which chip suppliers get hurt and by how many dollars. Built from <b id="nf"></b> annual reports.</p>
+<a class="skip" href="#model">Skip to the model</a>
+
+<nav class="nav" aria-label="Primary">
+  <div class="nav-inner">
+    <a class="brand" href="#top">Shockwave</a>
+    <div class="nav-links">
+      <a href="#model">Model</a>
+      <a href="#damage">Damage</a>
+      <a href="#uncertainty">Uncertainty</a>
+      <a href="#scorecard">Scorecard</a>
+      <a href="#method">Method</a>
+    </div>
+    <div class="nav-auth" id="nav-auth"></div>
+    <a class="nav-cta" href="../Shockwave_model.xlsx" download>Download the model</a>
+  </div>
+</nav>
+
+<header class="hero" id="top">
+  <p class="eyebrow">Supply chain stress test</p>
+  <h1 class="headline" id="headline" aria-live="polite"></h1>
+  <p class="lede">Pick a big customer, cut its orders, and see which chip suppliers get hurt — and by how many dollars. Every link is traced from <b id="nf"></b> annual reports filed with the SEC.</p>
+  <div class="hero-actions">
+    <a class="btn btn-primary" href="#model">Run a shock</a>
+    <a class="btn btn-quiet" href="../Shockwave_model.xlsx" download>Excel model with live formulas</a>
+  </div>
+  <dl class="keyfigures" id="keyfigures" aria-label="Headline figures for the current shock"></dl>
 </header>
 
-<section class="band tool" aria-label="Shock test">
-  <form id="ask" onsubmit="return false">
-    <span>If</span>
-    <label><span class="vh">Company</span><select id="who"></select></label>
-    <label><span class="vh">What happens</span><select id="kind"><option value="orders">cuts its orders by</option><option value="demand">loses sales of</option></select></label>
-    <label class="amt"><span class="vh">Size of the cut in percent</span><input id="size" type="number" min="1" max="100" value="20" inputmode="numeric"><span>%</span></label>
-    <span>for</span>
-    <label><span class="vh">Length</span><select id="len"><option value="1">one quarter</option><option value="2">two quarters</option><option value="4" selected>a year</option><option value="8">two years</option></select></label>
-    <span>and companies react</span>
-    <label><span class="vh">Stock behaviour</span><select id="mood"><option value="typical">as they usually do</option><option value="severe">by dumping stock fast</option></select></label>
-  </form>
-  <div class="chips scroll" id="presets" role="group" aria-label="Ready-made shocks"></div>
+<main>
+<section class="section" id="model" aria-label="Shock test">
+  <div class="section-head">
+    <p class="eyebrow">The model</p>
+    <h2>Set the shock. Watch it propagate.</h2>
+    <p class="standfirst">Orders fall, inventories adjust, and the cut travels from customer to supplier to supplier. Move through the quarters to see the timing, or select any company to inspect the filing behind its number.</p>
+  </div>
+
+  <div class="controls">
+    <form id="ask" onsubmit="return false">
+      <label class="field field-wide">
+        <span>Customer</span>
+        <select id="who"></select>
+      </label>
+      <label class="field">
+        <span>What happens</span>
+        <select id="kind">
+          <option value="orders">Cuts its orders by</option>
+          <option value="demand">Loses sales of</option>
+        </select>
+      </label>
+      <label class="field field-size">
+        <span>Size of the cut</span>
+        <span class="amt"><input id="size" type="number" min="1" max="100" value="20" inputmode="numeric" aria-label="Size of the cut in percent"><span aria-hidden="true">%</span></span>
+      </label>
+      <label class="field">
+        <span>For</span>
+        <select id="len">
+          <option value="1">One quarter</option>
+          <option value="2">Two quarters</option>
+          <option value="4" selected>A year</option>
+          <option value="8">Two years</option>
+        </select>
+      </label>
+      <label class="field">
+        <span>Companies react</span>
+        <select id="mood">
+          <option value="typical">As they usually do</option>
+          <option value="severe">By dumping stock fast</option>
+        </select>
+      </label>
+    </form>
+    <div class="presets" id="presets" role="group" aria-label="Ready-made shocks"></div>
+    <div class="tool-actions">
+      <button type="button" class="btn btn-quiet btn-small" id="save-scenario">Save this scenario</button>
+      <button type="button" class="btn btn-quiet btn-small" id="watch-customer">Watch this customer</button>
+      <span class="note" id="tool-actions-note">Saved scenarios and your watchlist live in your account.</span>
+    </div>
+  </div>
 
   <div class="stage">
-    <div class="figure">
-      <p class="headline" id="headline" aria-live="polite"></p>
+    <figure class="figure">
+      <figcaption>
+        <span class="fig-title">How the damage spreads</span>
+        <span class="fig-note">Columns are steps away from the shocked customer. Circle area is first-year revenue lost; colour is the fall in sales at the selected quarter.</span>
+      </figcaption>
       <svg id="map" role="img" aria-label="Map of the damage"></svg>
-      <div class="play"><button id="play" type="button">Play</button><input id="q" type="range" min="0" max="8" value="8" aria-label="Quarter"><output id="qo"></output></div>
-    </div>
-    <aside id="detail"></aside>
+      <div class="play">
+        <button id="play" type="button">Play</button>
+        <input id="q" type="range" min="0" max="8" step="1" value="4" aria-label="Quarter">
+        <output id="qo" for="q"></output>
+      </div>
+    </figure>
+    <aside class="detail" id="detail" aria-label="Selected company detail"></aside>
   </div>
 </section>
 
-<section class="band">
-  <h2>The damage, company by company</h2>
-  <p>First-year change against the last annual report. Select a row to see the workings and the filing behind it.</p>
-  <table class="stack" id="losers"><thead><tr><th>Company</th><th>Revenue</th><th>Range</th><th>Share of sales</th><th>Operating margin</th><th>Operating profit</th><th>Cash</th><th>Interest cover grade</th></tr></thead><tbody></tbody></table>
+<section class="section" id="damage">
+  <div class="section-head">
+    <p class="eyebrow">Results</p>
+    <h2>The damage, company by company</h2>
+    <p class="standfirst">First-year change against the last annual report. Select a row to see the workings and the filing behind it.</p>
+  </div>
+  <div class="table-wrap">
+    <table class="stack numeric" id="losers">
+      <thead><tr><th>Company</th><th>Revenue</th><th>Range</th><th>Share of sales</th><th>Operating margin</th><th>Operating profit</th><th>Cash</th><th>Interest cover grade</th></tr></thead>
+      <tbody></tbody>
+    </table>
+  </div>
   <p class="note" id="losers-note"></p>
 </section>
 
-<section class="band" aria-label="Uncertainty, sensitivity and systemic risk">
-  <h2>How sure are we? Sensitivity, Monte Carlo and systemic risk</h2>
-  <p>The headline is one scenario. This section stress-tests it: how damage scales with the size of the cut, a Monte Carlo band when the cut, its pass-through to suppliers, stock behaviour and cost responses are all uncertain, and which customers the whole network leans on most.</p>
+<section class="section section-alt" id="uncertainty" aria-label="Uncertainty, sensitivity and systemic risk">
+  <div class="section-head">
+    <p class="eyebrow">Uncertainty</p>
+    <h2>How sure are we?</h2>
+    <p class="standfirst">The headline is one scenario. This section stress-tests it: how damage scales with the size of the cut, a Monte Carlo band when the cut, its pass-through to suppliers, stock behaviour and cost responses are all uncertain, and which customers the whole network leans on most.</p>
+  </div>
   <div class="cols even">
-    <figure><figcaption><b>Total first-year revenue lost, by size of cut</b><span id="sens-cap"></span></figcaption><div id="sens"></div></figure>
-    <div>
+    <figure class="module">
+      <figcaption><span class="fig-title">Sensitivity</span><span class="fig-note">Total first-year revenue lost, by size of cut.</span></figcaption>
+      <div id="sens"></div>
+      <p class="note" id="sens-cap"></p>
+    </figure>
+    <div class="module">
       <h3>Monte Carlo band for the shock above</h3>
       <div id="mc"><p class="note">Running 250 simulated draws…</p></div>
     </div>
   </div>
-  <h3>Systemic ranking: if each customer cut orders 20% for a year</h3>
-  <p>Ranked by total supplier revenue lost in the full model. Leontief influence weights every direct and indirect path by supplier revenue. Select a row to shock that customer.</p>
-  <table class="stack" id="rank"><thead><tr><th>Customer</th><th>Revenue lost</th><th>Profit lost</th><th>Suppliers hit</th><th>Damage concentration</th><th>Leontief influence</th></tr></thead><tbody></tbody></table>
+  <h3 class="subhead">Systemic ranking: if each customer cut orders 20% for a year</h3>
+  <p class="standfirst narrow">Ranked by total supplier revenue lost in the full model. Leontief influence weights every direct and indirect path by supplier revenue. Select a row to shock that customer.</p>
+  <div class="table-wrap">
+    <table class="stack numeric" id="rank">
+      <thead><tr><th>Customer</th><th>Revenue lost</th><th>Profit lost</th><th>Suppliers hit</th><th>Damage concentration</th><th>Leontief influence</th></tr></thead>
+      <tbody></tbody>
+    </table>
+  </div>
   <p class="note">Distributors such as WT Micro, TD Synnex and Ingram Micro rank high because they buy to resell: a cut there may only mean the end customer is buying through someone else. Monte Carlo assumptions: cut size ±20% (relative, 1 sd), pass-through ±9% (from the backtest slope range), stock-adjustment speed and cost elasticities jittered per draw; same seed, same band, in Python and in the browser.</p>
 </section>
 
-<section class="band tint">
-  <div class="cols">
-    <div>
+<section class="section" id="memo-section">
+  <div class="cols memo-cols">
+    <div class="section-head flush">
+      <p class="eyebrow">Briefing</p>
       <h2>One-page memo</h2>
-      <p>Rewrites itself for whatever shock is set above.</p>
-      <button id="copy" type="button">Copy the memo</button> <span id="copied" role="status"></span>
+      <p class="standfirst">Rewrites itself for whatever shock is set above.</p>
+      <p class="memo-actions"><button class="btn btn-primary" id="copy" type="button">Copy the memo</button> <span id="copied" role="status"></span></p>
     </div>
     <article id="memo"></article>
   </div>
 </section>
 
-<section class="band">
-  <h2>Who the chip supply chain leans on</h2>
-  <p>Yearly supplier revenue that filings tie to each named customer. Select one to shock it.</p>
+<section class="section section-alt" id="network">
+  <div class="section-head">
+    <p class="eyebrow">Exposure</p>
+    <h2>Who the chip supply chain leans on</h2>
+    <p class="standfirst">Yearly supplier revenue that filings tie to each named customer. Select one to shock it.</p>
+  </div>
   <div id="choke"></div>
 </section>
 
-<section class="band tint">
-  <h2>Does it work? The scorecard</h2>
-  <p id="score-intro"></p>
+<section class="section" id="scorecard">
+  <div class="section-head">
+    <p class="eyebrow">Track record</p>
+    <h2>Does it work? The scorecard</h2>
+    <p class="standfirst" id="score-intro"></p>
+  </div>
   <div class="cols even">
-    <figure><figcaption><b>A customer’s cut reaches the supplier almost one for one</b><span id="link-cap"></span></figcaption><svg id="scatter" role="img" aria-label="Scatter plot of customer purchases against supplier sales to that customer"></svg></figure>
-    <div>
+    <figure class="module">
+      <figcaption><span class="fig-title">A customer’s cut reaches the supplier almost one for one</span><span class="fig-note" id="link-cap"></span></figcaption>
+      <svg id="scatter" role="img" aria-label="Scatter plot of customer purchases against supplier sales to that customer"></svg>
+    </figure>
+    <div class="module">
       <h3>Average miss when predicting a supplier’s yearly sales growth</h3>
       <div id="mae"></div>
       <h3>Typical miss on operating profit in a down year</h3>
       <div id="pmae"></div>
     </div>
   </div>
-  <h3>Where it missed</h3>
-  <p>Harder test: the model was told only that the company in the middle lost sales, then had to work out what its suppliers would lose.</p>
-  <table class="stack" id="misses"><thead><tr><th>Episode</th><th>Supplier</th><th>Share of sales exposed</th><th>Model</th><th>What happened</th></tr></thead><tbody></tbody></table>
+  <h3 class="subhead">Where it missed</h3>
+  <p class="standfirst narrow">Harder test: the model was told only that the company in the middle lost sales, then had to work out what its suppliers would lose.</p>
+  <div class="table-wrap">
+    <table class="stack numeric" id="misses">
+      <thead><tr><th>Episode</th><th>Supplier</th><th>Share of sales exposed</th><th>Model</th><th>What happened</th></tr></thead>
+      <tbody></tbody>
+    </table>
+  </div>
   <p class="note" id="miss-note"></p>
 </section>
 
-<section class="band">
-  <h2>Customers the filings tried not to name</h2>
-  <p id="mask-intro"></p>
-  <table class="stack" id="masks"><thead><tr><th>Supplier</th><th>Customer</th><th>Share of sales</th><th>How we know</th></tr></thead><tbody></tbody></table>
+<section class="section section-alt" id="unmasked">
+  <div class="section-head">
+    <p class="eyebrow">Disclosure</p>
+    <h2>Customers the filings tried not to name</h2>
+    <p class="standfirst" id="mask-intro"></p>
+  </div>
+  <div class="table-wrap">
+    <table class="stack" id="masks">
+      <thead><tr><th>Supplier</th><th>Customer</th><th>Share of sales</th><th>How we know</th></tr></thead>
+      <tbody></tbody>
+    </table>
+  </div>
 </section>
 
-<section class="band tint">
-  <h2>How it works, and what to doubt</h2>
+<section class="section" id="method">
+  <div class="section-head">
+    <p class="eyebrow">Methodology</p>
+    <h2>How it works, and what to doubt</h2>
+  </div>
   <div class="cols even">
-    <div>
+    <div class="module">
       <h3>The method</h3>
-      <ul id="method"></ul>
+      <ul id="method-list"></ul>
     </div>
-    <div>
+    <div class="module">
       <h3>The limits</h3>
       <ul id="limits"></ul>
     </div>
   </div>
+  <h3 class="subhead" id="help">Help</h3>
+  <div class="faq">
+    <details><summary>What does the headline number mean?</summary><p>It is the first-year revenue the model estimates listed suppliers lose if the customer cuts orders by the amount shown, holding everything else at the last annual report. It is a conditional estimate, not a forecast that the cut will happen.</p></details>
+    <details><summary>Why is a supplier missing?</summary><p>Companies usually must name a customer only above roughly 10% of sales. Smaller links are not in the filings, so some real exposure cannot be traced and total damage is understated.</p></details>
+    <details><summary>How do accounts work here?</summary><p>Accounts, saved scenarios and watchlists are stored locally in your browser for this demo — there is no server account yet. Passwords are hashed before storage and never leave your device. Clearing site data deletes the account.</p></details>
+    <details><summary>Can I audit the numbers?</summary><p>Yes. Every company panel quotes the filing sentence behind its customer share and links to the annual report, and the Excel model carries the same engine with live formulas.</p></details>
+  </div>
+  <div class="download-band">
+    <div>
+      <h3>Take the model with you</h3>
+      <p>The Excel workbook carries the same engine with live formulas, a three-statement forecast and a DCF for Cirrus Logic.</p>
+    </div>
+    <a class="btn btn-primary" href="../Shockwave_model.xlsx" download>Download Shockwave_model.xlsx</a>
+  </div>
   <p class="note">A research project, not investment advice. All company figures come from SEC filings available on <span id="asof"></span>.</p>
 </section>
+<section class="section section-alt" id="profile" hidden aria-label="Your profile">
+  <div id="profile-root"></div>
+</section>
+</main>
+
+<footer class="footer">
+  <div class="footer-inner">
+    <p><strong>Shockwave</strong> — a supply chain stress test built from SEC filings.</p>
+    <p class="footer-links">
+      <a href="#model">Model</a>
+      <a href="#damage">Damage</a>
+      <a href="#uncertainty">Uncertainty</a>
+      <a href="#scorecard">Scorecard</a>
+      <a href="#method">Methodology</a>
+      <a href="#help">Help</a>
+      <a href="#profile" id="footer-profile">Profile</a>
+      <a href="#" id="footer-signin">Sign in</a>
+      <a href="../Shockwave_model.xlsx" download>Excel model</a>
+      <a href="https://github.com/amlakbekaluachule/shockwave">Source on GitHub</a>
+    </p>
+    <p class="note">Research, not investment advice. Figures are model estimates traced to public filings; single-company results can land well outside the ranges shown.</p>
+  </div>
+</footer>
+
+<div class="modal-backdrop" id="auth-backdrop" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="auth-title">
+    <button class="modal-close" id="auth-close" type="button" aria-label="Close">×</button>
+    <p class="eyebrow">Shockwave account</p>
+    <h2 id="auth-title">Sign in</h2>
+    <p class="modal-sub" id="auth-sub">Save scenarios, watch suppliers and pick up where you left off.</p>
+    <div class="auth-tabs" role="tablist" aria-label="Account">
+      <button type="button" role="tab" id="tab-signin" aria-selected="true">Sign in</button>
+      <button type="button" role="tab" id="tab-signup" aria-selected="false">Create account</button>
+    </div>
+    <form id="auth-form" novalidate>
+      <label class="field" id="field-name" hidden><span>Full name</span>
+        <input id="auth-name" type="text" autocomplete="name" placeholder="Ada Lovelace">
+        <span class="field-error" id="err-name" role="alert"></span></label>
+      <label class="field"><span>Email</span>
+        <input id="auth-email" type="email" autocomplete="email" placeholder="you@company.com">
+        <span class="field-error" id="err-email" role="alert"></span></label>
+      <label class="field" id="field-password"><span>Password</span>
+        <span class="password-wrap">
+          <input id="auth-password" type="password" autocomplete="current-password" placeholder="Your password">
+          <button type="button" class="password-toggle" id="password-toggle" aria-label="Show password">Show</button>
+        </span>
+        <span class="field-error" id="err-password" role="alert"></span></label>
+      <label class="field" id="field-code" hidden><span>Reset code</span>
+        <input id="auth-code" type="text" inputmode="numeric" autocomplete="one-time-code" placeholder="6-digit code">
+        <span class="field-error" id="err-code" role="alert"></span></label>
+      <div class="auth-row" id="auth-row">
+        <label class="check"><input type="checkbox" id="auth-remember" checked> Remember me</label>
+        <button type="button" class="link-button" id="forgot-link">Forgot password?</button>
+      </div>
+      <p class="form-error" id="auth-error" role="alert"></p>
+      <p class="form-note" id="auth-note" role="status"></p>
+      <button class="btn btn-primary btn-block" id="auth-submit" type="submit">Sign in</button>
+    </form>
+    <p class="modal-foot"><button type="button" class="link-button" id="demo-account">Try the demo account</button>
+    <span aria-hidden="true">·</span> Accounts are stored locally in this browser.</p>
+  </div>
+</div>
+<div class="toasts" id="toasts" aria-live="polite"></div>
 <div id="tip" role="tooltip" hidden></div>
 <script src="data.js"></script>
 <script src="engine.js"></script>
 <script src="advanced.js"></script>
 <script src="app.js"></script>
+<script src="account.js"></script>
 </body>
 </html>
