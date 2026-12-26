@@ -1,0 +1,82 @@
+# Shockwave
+
+**If Apple cuts its orders by 20% for a year, which chip suppliers get hurt, and by how many dollars?**
+
+Shockwave reads annual reports filed with the SEC, works out who sells to whom, and carries a customer's cut through to each supplier's revenue, margin, cash and debt.
+
+For Apple at 20%: five listed suppliers lose about $3.0B of revenue and $1.2B of operating profit in the first year. Qualcomm loses the most dollars ($1.8B). Cirrus Logic loses the largest share of its sales (17.8%).
+
+## What is here
+
+| Piece | Where |
+|---|---|
+| Interactive map, damage table, memo and scorecard | open `web/index.html` |
+| Excel model with live formulas, a three-statement forecast and DCF for Cirrus Logic | `Shockwave_model.xlsx` |
+| The engine | `shockwave/engine.py`, about 200 lines |
+| Sensitivity, Monte Carlo bands, systemic ranking, CLI | `shockwave/advanced.py`, `shockwave/cli.py`, and the advanced section of the web page |
+| Every customer link, with its source sentence and filing | `data/links.json` |
+| Every test score | `data/backtest.json` |
+
+## How it works
+
+1. **Read.** `extract.py` pulls statements such as "Apple was 91% of sales" out of 1,152 annual reports from 77 companies (2010 to 2026). It uses rules, not an AI model. It found 1,180 links to named customers.
+2. **Unmask.** Many reports now say only "Customer A", but print that customer's share for earlier years. If an older report named a customer with exactly those shares, it is the same customer. This named 35 hidden customers. On 44 cases where the answer was known, it was right 42 times.
+3. **Spread.** A supplier's sales fall by the cut times the customer's share. The supplier then orders less from its own suppliers.
+4. **Cost.** Costs fall by less than sales. How much less comes from each company's own history, blended with the group's when that history is thin.
+
+## Advanced: uncertainty, sensitivity and systemic risk
+
+The base case above is one scenario with calibrated settings. Three additive tools stress-test it; none of them changes the base numbers, the accuracy figures or the limits below.
+
+- **Sensitivity.** Sweeping Apple's cut from 5% to 40% moves first-year supplier revenue loss from about $0.76B to $6.1B (10%: $1.5B, 20%: $3.0B, 30%: $4.5B), so the damage is close to proportional, with inventory and second-round effects adding a little curvature.
+- **Monte Carlo.** With the cut size, the pass-through of a cut to suppliers, stock-adjustment speed and each company's cost responses all jittered per draw (1,000 draws, seed 7), the Apple 20% scenario gives a median revenue loss of $3.0B with a 90% band of $1.9B to $4.1B, and a median operating-profit loss of $1.2B (90% band $0.72B to $1.7B). The pass-through spread comes from the backtest slope range. The band covers parameter doubt, not a customer sparing one supplier and ending another's contract. Python and the browser use the same seeded random draws, and a parity test keeps them equal.
+- **Systemic ranking.** Shocking every named customer by a standardised 20% order cut ranks Apple second by supplier revenue lost ($3.0B, 5 suppliers), behind distributor WT Micro ($10.8B) — with the caveat that distributors buy to resell, so a cut there may only mean the end customer switched channel. The ranking also reports Leontief (all-paths) influence and damage concentration. From the supplier side, Cirrus Logic is the most concentrated company in the network: Apple is 91% of its sales (customer HHI 0.83).
+- **Joint shocks and a CLI.** Several customers can be shocked at once, in the web presets and on the command line:
+
+```
+python -m shockwave.cli --customer AAPL --cut 20 --sensitivity 5,10,20,30,40 --monte-carlo 1000
+python -m shockwave.cli --customer AAPL,MSFT --cut 30 --kind demand
+python -m shockwave.cli --ranking
+python -m shockwave.cli --customer AAPL --cut 20 --json
+```
+
+
+## Does it work?
+
+The tests are conditional: given what the customer did, how close is the supplier's result? Each uses customer shares from the prior year's annual report.
+
+| Test | Shockwave | Follow the industry | Assume no change |
+|---|---|---|---|
+| Average miss on yearly sales growth, 118 supplier-years since 2019 | 11.8 pts | 13.0 pts | 15.1 pts |
+
+| Test | Shockwave | Keep the margin the same | No costs fall |
+|---|---|---|---|
+| Typical miss on operating profit, 195 years of falling sales | 3.3 pts of sales | 5.2 | 6.0 |
+
+The sales gain over the industry is small but consistent: 0.5 to 1.9 points (90% range). The sales test has no fitted settings. The profit test is given the actual sales drop and uses cost responses estimated only from earlier years.
+
+**Where it fails.** When it is told only that a middle company lost sales, it badly underestimates a real slump. In 2023 Ultra Clean's sales fell 27% and the model said 10%. Companies in a slump cut purchases much faster than in normal times.
+
+**Link accuracy.** In the last hand check, all 50 randomly drawn links agreed with the words quoted from the filing. Earlier rounds found mistakes, which are fixed and kept as tests in `tests/test_extract.py`.
+
+## Limits
+
+- It does not predict whether a customer will cut.
+- Companies usually name only customers above 10% of sales, so damage is understated.
+- Foreign companies such as Samsung and TSMC appear as customers only.
+- When a report names two big customers but gives one combined figure, each gets the average. Qualcomm's Apple share is one of these.
+- The interest cover grade uses Damodaran's published bands. It is not an agency rating and it ignores cash.
+
+## Run it
+
+```
+pip install -r requirements.txt
+python -m pytest                                          # Python, JavaScript (needs Node) and Excel must agree
+export SHOCKWAVE_CONTACT=you@example.com                  # the SEC asks downloaders to identify themselves
+python -m shockwave.build                                 # download and read every filing
+python -m shockwave.backtest
+python -m shockwave.export 2026-12-26                     # refresh the website's data
+python -m shockwave.excel 2026-12-26 Shockwave_model.xlsx # rebuild the workbook, then open and save it once
+```
+
+The website and the tests work without any download. A research project, not investment advice.
