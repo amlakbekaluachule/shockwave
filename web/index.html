@@ -17,6 +17,7 @@
       <a href="#model">Model</a>
       <a href="#damage">Damage</a>
       <a href="#uncertainty">Uncertainty</a>
+      <a href="#propagation">Contagion</a>
       <a href="#scorecard">Scorecard</a>
       <a href="#method">Method</a>
     </div>
@@ -144,6 +145,26 @@
     </table>
   </div>
   <p class="note">Distributors such as WT Micro, TD Synnex and Ingram Micro rank high because they buy to resell: a cut there may only mean the end customer is buying through someone else. Monte Carlo assumptions: cut size ±20% (relative, 1 sd), pass-through ±9% (from the backtest slope range), stock-adjustment speed and cost elasticities jittered per draw; same seed, same band, in Python and in the browser.</p>
+</section>
+
+<section class="section" id="propagation">
+  <div class="section-head">
+    <p class="eyebrow">Contagion</p>
+    <h2>Round by round: how far the shock travels</h2>
+    <p class="standfirst">The headline model mixes direct and second-round damage together. This view separates them: round 1 is the shocked customer's own suppliers, round 2 is what those suppliers pass on to theirs, and so on until the named links run out. It is a steady-state pass-through of the filing links, kept separate from the headline engine, which adds inventory behaviour and timing on the same shares.</p>
+  </div>
+  <div class="cols even">
+    <figure class="module">
+      <figcaption><span class="fig-title">Revenue lost, by round</span><span class="fig-note">Annualised, for the shock set above.</span></figcaption>
+      <div id="prop-rounds"></div>
+      <p class="note" id="prop-note"></p>
+    </figure>
+    <div class="module">
+      <h3>How far out it reaches</h3>
+      <div id="prop-tiers"></div>
+      <p class="note">Tiers are steps along the named links only. Companies must name a customer only above roughly 10% of sales, so the real web reaches further than this — every round here is a lower bound.</p>
+    </div>
+  </div>
 </section>
 
 <section class="section" id="memo-section">
@@ -308,6 +329,7 @@
 <script src="data.js"></script>
 <script src="engine.js"></script>
 <script src="advanced.js"></script>
+<script src="contagion.js"></script>
 <script src="app.js"></script>
 <script src="account.js"></script>
 </body>

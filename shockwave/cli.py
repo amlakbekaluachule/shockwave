@@ -7,6 +7,10 @@ Examples:
     python -m shockwave.cli --customer AAPL --sensitivity 5,10,20,30,40
     python -m shockwave.cli --ranking
     python -m shockwave.cli --customer AAPL --cut 20 --json
+    python -m shockwave.cli --customer AAPL --propagation
+    python -m shockwave.cli --vulnerability
+    python -m shockwave.cli --customer AAPL,MSFT --joint-tail 500
+    python -m shockwave.cli --casebook
 """
 from __future__ import annotations
 
@@ -15,8 +19,12 @@ import json
 import sys
 
 from .advanced import monte_carlo, sensitivity, systemic_ranking
+from .casebook import format_casebook
+from .contagion import dollar_impact
 from .engine import Params, Shock, run
 from .graph import build, name
+from .scenarios import joint_tail_report
+from .vulnerability import rank as vulnerability_rank
 
 # The published snapshot; the website and workbook are built from this date.
 ASOF = "2026-12-26"
@@ -51,13 +59,48 @@ def main(argv: list[str] | None = None) -> int:
                     help="comma-separated cut sizes in percent to sweep")
     ap.add_argument("--ranking", action="store_true",
                     help="rank every customer by a standardised shock instead")
+    ap.add_argument("--propagation", action="store_true",
+                    help="show the round-by-round contagion decomposition instead")
+    ap.add_argument("--damping", type=float, default=1.0,
+                    help="contagion damping for --propagation (0 to 1)")
+    ap.add_argument("--vulnerability", action="store_true",
+                    help="rank every firm by the composite vulnerability score")
+    ap.add_argument("--joint-tail", type=int, metavar="DRAWS",
+                    help="joint shock: correlated Monte Carlo tail report")
+    ap.add_argument("--rho", type=float, default=0.5,
+                    help="copula correlation across customers for --joint-tail")
+    ap.add_argument("--casebook", action="store_true",
+                    help="print the historical casebook and exit")
     ap.add_argument("--top", type=int, default=12, help="rows to show")
     ap.add_argument("--json", action="store_true", help="machine-readable output")
     args = ap.parse_args(argv)
 
+    if args.casebook:
+        print(format_casebook())
+        return 0
+
     b = build(ASOF)
     net, fins = b["net"], b["fins"]
     p = Params(theta=1.0 if args.severe else THETA, same_quarter=SAME_QUARTER)
+
+    if args.vulnerability:
+        rows = vulnerability_rank(net, fins)
+        if args.json:
+            print(json.dumps(rows, indent=2))
+            return 0
+        print("Vulnerability: concentration, exposure, operating leverage, liquidity\n")
+        print(f"{'#':>3} {'Company':<28}{'Score':>6}{'Concen.':>8}{'Expos.':>7}"
+              f"{'Lever.':>7}{'Liquid.':>8}  Largest customer")
+        for r in rows[:args.top]:
+            print(f"{r['rank']:>3} {name(r['ticker']):<28}{r['score']:>6.2f}"
+                  f"{r['concentration']:>8.2f}{r['exposure']:>7.2f}"
+                  f"{r['leverage']:>7.2f}{r['liquidity']:>8.2f}  "
+                  f"{name(r['largest_customer']) if r['largest_customer'] else '-'} "
+                  f"{r['largest_share']:.0%}")
+        print(f"\nAll {len(rows)} firms with financials are scored; the full table "
+              "is in the Excel model. The score ranks fragility, it is not a "
+              "probability of distress.")
+        return 0
 
     if args.ranking:
         out = systemic_ranking(net, fins, cut=args.cut / 100, p=p)
@@ -86,6 +129,53 @@ def main(argv: list[str] | None = None) -> int:
             {net.ids[c] for c in range(len(net.ids)) if net.W[:, c].any()})), file=sys.stderr)
         return 2
     shocks = [Shock(c, -args.cut / 100, args.kind, args.quarters) for c in customers]
+
+    if args.propagation:
+        if args.kind != "orders":
+            print("--propagation decomposes orders shocks; use --kind orders",
+                  file=sys.stderr)
+            return 2
+        out = dollar_impact(net, fins, shocks, damping=args.damping)
+        if args.json:
+            print(json.dumps(out, indent=2))
+            return 0
+        who = " and ".join(name(c) for c in customers)
+        print(f"Contagion rounds: {who} cut orders {args.cut:g}% "
+              f"(damping {args.damping:g})\n")
+        print("Revenue deviation by round (annualised):")
+        for i, v in enumerate(out["per_round_revenue"], 1):
+            print(f"  round {i}: {money(v)}")
+        print(f"\nDirect (round 1): {money(out['direct_revenue_change'])}")
+        print(f"Second-order and beyond: {money(out['indirect_revenue_change'])} "
+              f"({out['second_order_share']:.0%} of the propagated total)")
+        print(f"Propagated total: {money(out['total_revenue_change'])}")
+        print("\nNote: this is the steady-state pass-through of the named links,")
+        print("kept separate from the headline engine result, which adds")
+        print("inventory behaviour and timing on the same shares.")
+        return 0
+
+    if args.joint_tail:
+        if len(customers) < 2:
+            print("--joint-tail needs at least two customers", file=sys.stderr)
+            return 2
+        rep = joint_tail_report(net, fins, shocks, p, draws=args.joint_tail,
+                                seed=args.seed, rho=args.rho)
+        if args.json:
+            print(json.dumps(rep, indent=2))
+            return 0
+        t = rep["tail"]["revenue_loss"]
+        print(f"Joint shock, correlated tail risk ({args.joint_tail} draws, "
+              f"rho {args.rho:g}, seed {args.seed})\n")
+        print(f"Point estimate: revenue {money(rep['point_estimate']['revenue_change'])}, "
+              f"interaction {money(rep['point_estimate']['interaction']['revenue_change'])}")
+        print(f"Median draw:     revenue {money(rep['median'])}")
+        print(f"VaR 95:          loss {money(-t['var95'])}   "
+              f"expected shortfall 95: {money(-t['es95'])}")
+        print(f"VaR 99:          loss {money(-t['var99'])}   "
+              f"expected shortfall 99: {money(-t['es99'])}")
+        print(f"Worst draw:      loss {money(-t['max'])}")
+        return 0
+
     result = run(net, fins, shocks, p)
     rows = sorted(((k, r) for k, r in result.items()
                    if not (args.kind == "orders" and k in customers)

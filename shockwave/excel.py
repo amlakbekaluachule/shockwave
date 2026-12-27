@@ -13,10 +13,12 @@ from openpyxl.formatting.rule import CellIsRule
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter as L
 
+from .contagion import dollar_impact
 from .edgar import company_facts
-from .engine import RATING_BANDS
+from .engine import RATING_BANDS, Shock
 from .export import source_quote
 from .graph import DATA, build, group, name
+from .vulnerability import WEIGHTS, rank as vulnerability_rank
 
 F = "Arial"
 BLUE, GREEN, BLACK = "0000FF", "008000", "000000"
@@ -203,6 +205,65 @@ def make(asof: str, path: str):
 
     cases = cirrus(wb, srow["CRUS"], frow["CRUS"])
 
+    # --- Propagation: the contagion rounds for the Shock tab's default ----
+    prop = wb.create_sheet("Propagation")
+    title(prop, "How the shock spreads, round by round ($ millions)",
+          "Steady-state pass-through of the named links for the default shock (Apple cuts orders 20%). "
+          "Round 1 is the direct suppliers; each later round is what the previous round's victims pass on. "
+          "Computed snapshot from shockwave/contagion.py -- the Damage tab remains the headline model.")
+    impact = dollar_impact(net, fins, [Shock("AAPL", -0.20)])
+    header(prop, 4, ["Round", "Revenue change", "What it is"])
+    round_notes = {1: "Direct suppliers of the shocked customer",
+                   2: "Suppliers of those suppliers"}
+    for i, v in enumerate(impact["per_round_revenue"], 5):
+        put(prop, f"A{i}", f"Round {i - 4}")
+        put(prop, f"B{i}", v / 1e6, MM1)
+        put(prop, f"C{i}", round_notes.get(i - 4, "Further out along the named links"))
+    last_round = 4 + len(impact["per_round_revenue"])
+    put(prop, f"A{last_round + 1}", "Direct (round 1)", bold=True)
+    put(prop, f"B{last_round + 1}", impact["direct_revenue_change"] / 1e6, MM1, bold=True)
+    put(prop, f"A{last_round + 2}", "Second-order and beyond", bold=True)
+    put(prop, f"B{last_round + 2}", impact["indirect_revenue_change"] / 1e6, MM1, bold=True)
+    put(prop, f"A{last_round + 3}", "Propagated total", bold=True)
+    put(prop, f"B{last_round + 3}", f"=SUM(B5:B{last_round})", MM1, bold=True)
+    put(prop, f"A{last_round + 4}",
+        f"Second-order share of the propagated total: {impact['second_order_share']:.1%}. "
+        "Damping 1.0: firms pass a sales loss on as an equal orders loss. "
+        "This is a lower bound -- links below the SEC naming threshold are missing.", italic=True)
+    header(prop, last_round + 6, ["Company", "Sales change", "Direct round", "Revenue change", "Direct part"])
+    first_co = last_round + 7
+    for i, r in enumerate(impact["companies"], first_co):
+        put(prop, f"A{i}", name(r["ticker"]), bold=True)
+        put(prop, f"B{i}", r["sales_deviation"], PCT)
+        put(prop, f"C{i}", r["direct_deviation"], PCT)
+        put(prop, f"D{i}", r["revenue_change"] / 1e6, MM1)
+        put(prop, f"E{i}", r["direct_revenue_change"] / 1e6, MM1)
+    put(prop, f"A{first_co + len(impact['companies'])}", "Total", bold=True)
+    put(prop, f"D{first_co + len(impact['companies'])}",
+        f"=SUM(D{first_co}:D{first_co + len(impact['companies']) - 1})", MM1, bold=True)
+    widths(prop, [34, 16, 14, 16, 16])
+
+    # --- Vulnerability: the composite fragility ranking -------------------
+    vuln = wb.create_sheet("Vulnerability")
+    title(vuln, "Vulnerability ranking (before anyone cuts)",
+          "Composite of customer concentration (HHI), named-customer exposure, operating leverage and "
+          "liquidity, weighted 35/25/20/20. The score column is a live formula over the four components. "
+          "A ranking of fragility, not a probability of distress. Computed by shockwave/vulnerability.py.")
+    header(vuln, 4, ["Rank", "Company", "Score", "Concentration", "Exposure", "Leverage", "Liquidity",
+                     "Largest customer", "Largest share"])
+    for i, r in enumerate(vulnerability_rank(net, fins), 5):
+        put(vuln, f"A{i}", r["rank"])
+        put(vuln, f"B{i}", name(r["ticker"]), bold=True)
+        put(vuln, f"C{i}", "=" + "+".join(
+            f"{WEIGHTS[k]}*{L(4 + j)}{i}" for j, k in enumerate(
+                ("concentration", "exposure", "leverage", "liquidity"))), "0.00")
+        for j, k in enumerate(("concentration", "exposure", "leverage", "liquidity")):
+            put(vuln, f"{L(4 + j)}{i}", round(r[k], 4), "0.00")
+        put(vuln, f"H{i}", name(r["largest_customer"]) if r["largest_customer"] else "-")
+        put(vuln, f"I{i}", r["largest_share"], PCT)
+    vuln.freeze_panes = "C5"
+    widths(vuln, [6, 26, 8, 14, 10, 10, 10, 24, 13])
+
     # --- Summary -----------------------------------------------------------
     title(summ, "Shockwave: what a customer’s cut does to its suppliers", f"US filings available on {asof}. $ millions. Research project, not investment advice.")
     put(summ, "A4", "Shock now set", bold=True)
@@ -232,6 +293,7 @@ def make(asof: str, path: str):
                            "Damage: turns lost sales into profit, cash, debt and an interest cover grade.",
                            "Filings and Links: every input, with a link to the report it came from.",
                            "Cirrus tabs: history, a five-year three-statement forecast with and without the shock, and a DCF.",
+                           "Propagation and Vulnerability tabs: how far the shock travels round by round, and who is fragile before anyone cuts.",
                            "Blue text is an input. Black is a formula. Green pulls from another tab."], 27):
         put(summ, f"A{i}", t)
     a = bt["firms"]["after_split"]
