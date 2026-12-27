@@ -14,6 +14,7 @@ For Apple at 20%: five listed suppliers lose about $3.0B of revenue and $1.2B of
 | Excel model with live formulas, a three-statement forecast and DCF for Cirrus Logic | `Shockwave_model.xlsx` |
 | The engine | `shockwave/engine.py`, about 200 lines |
 | Sensitivity, Monte Carlo bands, systemic ranking, CLI | `shockwave/advanced.py`, `shockwave/cli.py`, and the advanced section of the web page |
+| Contagion rounds, vulnerability ranking, joint shocks with correlated Monte Carlo and tail risk, historical casebook | `shockwave/contagion.py`, `shockwave/vulnerability.py`, `shockwave/scenarios.py`, `shockwave/casebook.py` |
 | Every customer link, with its source sentence and filing | `data/links.json` |
 | Every test score | `data/backtest.json` |
 
@@ -38,6 +39,22 @@ python -m shockwave.cli --customer AAPL --cut 20 --sensitivity 5,10,20,30,40 --m
 python -m shockwave.cli --customer AAPL,MSFT --cut 30 --kind demand
 python -m shockwave.cli --ranking
 python -m shockwave.cli --customer AAPL --cut 20 --json
+```
+
+## Advanced: contagion, vulnerability, joint tails, and a casebook
+
+Four more additive modules, each with its own tests, each kept separate from the base engine so the headline numbers above do not move.
+
+- **Contagion rounds** (`contagion.py`, and the Contagion section of the web page). The engine's headline mixes direct and second-round damage; this decomposes it. Round 1 is the shocked customer's own suppliers, round *k* is what round *k−1*'s victims pass on to their suppliers, with an optional damping factor for firms absorbing part of a loss before cutting orders. The iteration is the Neumann series of the Leontief system `(I − aWM)⁻¹Wu`, and the tests check the rounds against hand-computed chains and against the closed-form solve on random graphs. For Apple at 20%: round 1 is about $3.07B and everything after it adds about $31M (1.0%) — on the *named* links, second-order damage is real but small, because few of Apple's suppliers name each other as customers. That is a statement about the filings, not about the real supply web, which reaches further than the SEC naming threshold.
+- **Vulnerability ranking** (`vulnerability.py`, and the Vulnerability tab in the workbook). A composite score in [0, 1] for every firm with financials: customer concentration (HHI, weight 0.35), named-customer exposure (0.25), operating leverage (0.20) and liquidity (0.20), each component documented in the module and bounded by construction. Cirrus Logic ranks first (HHI 0.83 from Apple alone). The score ranks fragility before anyone cuts; it is not a probability of distress.
+- **Joint shocks, correlated Monte Carlo, tail risk** (`scenarios.py`). Joint runs report the interaction term — what two customers cutting together add beyond the sum of their separate shocks. The Monte Carlo ties the customers' cut sizes together with a Gaussian copula (one correlation, or a full matrix), because real capex cuts arrive together; and the output is summarised in the tail, not just the middle: value-at-risk and expected shortfall of the revenue loss at 95% and 99%. Seeded, like everything else here.
+- **A casebook, not just an average** (`casebook.py`, `python -m shockwave.cli --casebook`). Named historical episodes with the model's number next to what happened, read straight from the backtest output and never tuned. Ultra Clean 2023 is the headline miss (model −10%, actual −27%); Ichr 2019 missed the same way (model −11%, actual −25%); Ultra Clean 2019 missed in the opposite direction (model −10%, actual −3%). A model that only ever missed one way would be biased; this one is imprecise in both directions, and the casebook shows both.
+
+```
+python -m shockwave.cli --customer AAPL --propagation
+python -m shockwave.cli --vulnerability
+python -m shockwave.cli --customer AAPL,MSFT --joint-tail 500 --rho 0.5
+python -m shockwave.cli --casebook
 ```
 
 
@@ -72,7 +89,7 @@ The sales gain over the industry is small but consistent: 0.5 to 1.9 points (90%
 ```
 pip install -r requirements.txt
 python -m pytest                                          # Python, JavaScript (needs Node) and Excel must agree
-export SHOCKWAVE_CONTACT=you@example.com                  # the SEC asks downloaders to identify themselves
+export SHOCKWAVE_CONTACT="your name and contact address"  # the SEC asks downloaders to identify themselves
 python -m shockwave.build                                 # download and read every filing
 python -m shockwave.backtest
 python -m shockwave.export 2026-12-26                     # refresh the website's data

@@ -1,5 +1,5 @@
 {
-const D = window.DATA, S = window.Shockwave, A = window.ShockwaveAdvanced, $ = id => document.getElementById(id);
+const D = window.DATA, S = window.Shockwave, A = window.ShockwaveAdvanced, C = window.ShockwaveContagion, $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => "&#" + c.charCodeAt(0) + ";");
 const nm = k => D.names[k] || k;
 const money = (v, sign = false) => {
@@ -170,6 +170,27 @@ function advanced() {
       <p class="note">250 draws, seed 7. ${worst ? `For ${esc(nm(worst.k))} alone the revenue band is ${money(wband.p5)} to ${money(wband.p95)} (median ${money(wband.p50)}). ` : ""}The band is about parameter doubt, not a forecast: it does not cover a customer sparing one supplier and ending another's contract.</p>`;
   }, 200);
 }
+// Contagion rounds (web/contagion.js, parity-tested against Python).
+function propagation() {
+  const { shocks, kind } = { shocks: st.res.shocks, kind: st.res.kind };
+  if (kind !== "orders") {
+    $("prop-rounds").innerHTML = '<p class="note">The round-by-round view decomposes orders cuts. Switch “What happens” to “Cuts its orders by” to see it.</p>';
+    $("prop-tiers").innerHTML = "";
+    $("prop-note").textContent = "";
+    return;
+  }
+  const out = C.dollarImpact(net, D.fins, shocks, 1.0);
+  const mx = Math.max(...out.perRound.map(v => -v), 1);
+  $("prop-rounds").innerHTML = out.perRound.map((v, i) =>
+    `<div class="bar ${i === 0 ? "red" : "blue"}"><span>Round ${i + 1}${i === 0 ? " (direct)" : ""}</span><span class="track"><i style="width:${-v / mx * 100}%"></i></span><b>${money(v)}</b></div>`).join("");
+  $("prop-note").textContent = `Direct suppliers lose ${money(out.direct_revenue_change)}; rounds after the first add ${money(out.indirect_revenue_change)} (${(out.second_order_share * 100).toFixed(1)}% of the propagated total of ${money(out.total_revenue_change)}). The headline figure above comes from the fuller engine and will differ slightly: it adds inventory drawdowns and a same-quarter lag to the same shares.`;
+  const prop = C.propagate(net, shocks, 1.0);
+  const tiers = C.tierTable(net, prop);
+  $("prop-tiers").innerHTML = tiers.map(t =>
+    `<div class="bar"><span>Tier ${t.tier}</span><span class="track"><i style="width:${Math.min(100, t.firms.length * 10)}%"></i></span><b>${t.firms.length} ${t.firms.length === 1 ? "company" : "companies"}</b></div>`).join("")
+    + `<p class="note" style="margin-top:12px">${tiers.map(t => `Tier ${t.tier}: ${t.firms.slice(0, 6).map(nm).join(", ")}${t.firms.length > 6 ? ` and ${t.firms.length - 6} more` : ""}`).join(". ")}</p>`;
+}
+
 function ranking() {
   const out = A.systemicRanking(net, D.fins, .20, { theta: D.params.typical, sameQuarter: D.params.sameQuarter, quarters: 8 });
   $("rank").tBodies[0].innerHTML = out.customers.slice(0, 10).map(r => `<tr data-k="${r.customer}"><td><button type="button">${esc(nm(r.customer))}</button></td><td class="neg">${money(r.revenue_change)}</td><td>${money(r.ebit_change)}</td><td>${r.suppliers_hit}</td><td>${r.damage_hhi.toFixed(2)}</td><td>${money(r.leontief_influence)}</td></tr>`).join("");
@@ -230,7 +251,7 @@ function fixed() {
 }
 
 function draw() {
-  solve(); headline(); map(); table(); detail(); memo(); advanced();
+  solve(); headline(); map(); table(); detail(); memo(); advanced(); propagation();
   $("who").value = st.cos.length === 1 ? st.cos[0] : "group";
   $("who").options[$("who").options.length - 1].textContent = list(st.cos.map(nm)); if (st.cos.length > 1) $("who").value = "group";
   document.querySelectorAll("#presets button").forEach((b, i) => b.setAttribute("aria-pressed", PRESETS[i].c.join() === st.cos.join() && PRESETS[i].size === +$("size").value && $("kind").value === "orders"));
