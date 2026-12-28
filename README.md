@@ -15,6 +15,8 @@ For Apple at 20%: five listed suppliers lose about $3.0B of revenue and $1.2B of
 | The engine | `shockwave/engine.py`, about 200 lines |
 | Sensitivity, Monte Carlo bands, systemic ranking, CLI | `shockwave/advanced.py`, `shockwave/cli.py`, and the advanced section of the web page |
 | Contagion rounds, vulnerability ranking, joint shocks with correlated Monte Carlo and tail risk, historical casebook | `shockwave/contagion.py`, `shockwave/vulnerability.py`, `shockwave/scenarios.py`, `shockwave/casebook.py` |
+| Network centrality (PageRank, eigenvector, betweenness) reported alongside the vulnerability ranking | `shockwave/centrality.py` |
+| Named scenarios saved to JSON, reloaded and diffed firm by firm | `shockwave/persistence.py` |
 | Every customer link, with its source sentence and filing | `data/links.json` |
 | Every test score | `data/backtest.json` |
 
@@ -48,13 +50,18 @@ Four more additive modules, each with its own tests, each kept separate from the
 - **Contagion rounds** (`contagion.py`, and the Contagion section of the web page). The engine's headline mixes direct and second-round damage; this decomposes it. Round 1 is the shocked customer's own suppliers, round *k* is what round *k−1*'s victims pass on to their suppliers, with an optional damping factor for firms absorbing part of a loss before cutting orders. The iteration is the Neumann series of the Leontief system `(I − aWM)⁻¹Wu`, and the tests check the rounds against hand-computed chains and against the closed-form solve on random graphs. For Apple at 20%: round 1 is about $3.07B and everything after it adds about $31M (1.0%) — on the *named* links, second-order damage is real but small, because few of Apple's suppliers name each other as customers. That is a statement about the filings, not about the real supply web, which reaches further than the SEC naming threshold.
 - **Vulnerability ranking** (`vulnerability.py`, and the Vulnerability tab in the workbook). A composite score in [0, 1] for every firm with financials: customer concentration (HHI, weight 0.35), named-customer exposure (0.25), operating leverage (0.20) and liquidity (0.20), each component documented in the module and bounded by construction. Cirrus Logic ranks first (HHI 0.83 from Apple alone). The score ranks fragility before anyone cuts; it is not a probability of distress.
 - **Joint shocks, correlated Monte Carlo, tail risk** (`scenarios.py`). Joint runs report the interaction term — what two customers cutting together add beyond the sum of their separate shocks. The Monte Carlo ties the customers' cut sizes together with a Gaussian copula (one correlation, or a full matrix), because real capex cuts arrive together; and the output is summarised in the tail, not just the middle: value-at-risk and expected shortfall of the revenue loss at 95% and 99%. Seeded, like everything else here.
-- **A casebook, not just an average** (`casebook.py`, `python -m shockwave.cli --casebook`). Named historical episodes with the model's number next to what happened, read straight from the backtest output and never tuned. Ultra Clean 2023 is the headline miss (model −10%, actual −27%); Ichr 2019 missed the same way (model −11%, actual −25%); Ultra Clean 2019 missed in the opposite direction (model −10%, actual −3%). A model that only ever missed one way would be biased; this one is imprecise in both directions, and the casebook shows both.
+- **A casebook, not just an average** (`casebook.py`, `python -m shockwave.cli --casebook`). Named historical episodes with the model's number next to what happened, read straight from the backtest output and never tuned. Ultra Clean 2023 is the headline miss (model −10%, actual −27%); Ichr 2019 missed the same way (model −11%, actual −25%); Ultra Clean 2019 missed in the opposite direction (model −10%, actual −3%). A fourth case, Intel in the 2023 PC slump (model −4%, actual −24%), is now the largest miss in the book. Across the four cases the average miss is 14.3 points, three understated and one overstated. A model that only ever missed one way would be biased; this one is imprecise in both directions, and the casebook shows both.
+- **Network centrality** (`centrality.py`, `python -m shockwave.cli --centrality`). The vulnerability score reads each firm's own filings row; centrality reads the whole graph. PageRank follows the money from customers to their suppliers' suppliers (Intel and Fabrinet top it — deep suppliers to well-connected buyers); eigenvector centrality reads the dense core (Apple 1.00, Cirrus Logic 0.77); Brandes betweenness counts shock paths through a firm — on this sparse named-link graph almost every firm scores zero, which is itself the finding: the filings web is mostly one hop deep. Centrality is reported *alongside* the vulnerability ranking as an extra signal and never blended into the composite; a test pins the ranking to be exactly what the composite produces alone.
+- **Named scenarios** (`persistence.py`). Any scenario — shocks, engine parameters, horizon — can be saved to a small versioned JSON file, reloaded later and rerun exactly (the round trip is tested bit-for-bit), and two saved scenarios can be diffed firm by firm: what does Apple at 30% add over Apple at 20%? Per firm: Qualcomm −$883M more revenue, Skyworks −$236M, Amkor −$211M, Cirrus Logic −$177M; −$1.5B in total.
 
 ```
 python -m shockwave.cli --customer AAPL --propagation
 python -m shockwave.cli --vulnerability
+python -m shockwave.cli --centrality
 python -m shockwave.cli --customer AAPL,MSFT --joint-tail 500 --rho 0.5
 python -m shockwave.cli --casebook
+python -m shockwave.cli --customer AAPL --cut 20 --save-scenario apple20.json
+python -m shockwave.cli --diff apple20.json apple30.json
 ```
 
 
