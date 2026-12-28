@@ -175,6 +175,10 @@ def correlated_monte_carlo(net: Network, fins: dict[str, dict],
         raise ValueError("at least one shock is required")
     corr = (equicorrelation(len(shocks), float(rho)) if np.isscalar(rho)
             else np.asarray(rho, float))
+    if corr.shape != (len(shocks), len(shocks)):
+        raise ValueError(
+            "correlation matrix must have one row and column per shock "
+            f"({len(shocks)} shocks, got shape {corr.shape})")
     rng = Rng(seed)
     z = correlated_normals(rng, corr, draws)
     multipliers = np.maximum(0.0, 1.0 + cut_sd * z)

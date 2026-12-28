@@ -64,6 +64,32 @@ def test_income_statement_by_hand():
     assert r["net_debt_new"] == pytest.approx(400 - r["cash_change"])
 
 
+def test_overlapping_orders_shocks_take_the_largest_cut():
+    # Two orders shocks on one firm: the engine must impose the larger
+    # cut in every overlapping quarter, whichever order they are listed
+    # in -- contagion._imposed documents exactly this of the engine.
+    net = chain(1.0)
+    both = simulate(net, [Shock("BIG", -.1), Shock("BIG", -.3)])
+    biggest = simulate(net, [Shock("BIG", -.3)])
+    smallest = simulate(net, [Shock("BIG", -.1)])
+    assert np.allclose(both.sales, biggest.sales)
+    assert np.allclose(both.orders, biggest.orders)
+    assert not np.allclose(both.sales, smallest.sales)
+    flipped = simulate(net, [Shock("BIG", -.3), Shock("BIG", -.1)])
+    assert np.allclose(flipped.sales, biggest.sales)
+
+
+def test_zero_revenue_firm_does_not_crash():
+    # A firm with financials but no revenue: margins are undefined
+    # (None), not a ZeroDivisionError.
+    net = chain(1.0)
+    broke = {**FIN, "revenue": 0.0}
+    r = run(net, {"MID": broke}, [Shock("BIG", -.2)])
+    assert r["MID"]["revenue_change"] == 0.0
+    assert r["MID"]["gross_margin_base"] is None
+    assert r["MID"]["op_margin_base"] is None
+
+
 def test_customer_attribution_adds_up():
     net = chain(1.0)
     r = run(net, {"MID": FIN, "SMALL": FIN}, [Shock("BIG", -.2)])

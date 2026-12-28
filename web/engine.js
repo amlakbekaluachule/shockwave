@@ -17,7 +17,8 @@
       const i = at(sh.company), level = Math.max(0, 1 + sh.size);
       hit.add(i);
       for (let t = 0; t < Math.min(sh.quarters, T); t++) {
-        if (sh.kind === "orders") forced[t][i] = level; else demand[t][i] *= level;
+        if (sh.kind === "orders") forced[t][i] = forced[t][i] === null ? level : Math.min(forced[t][i], level);
+        else demand[t][i] *= level;
       }
     }
     const sales = [], orders = [], inventory = [], felt = [];
@@ -59,8 +60,8 @@
     return {
       revenue_base: rev0, revenue_change: dRev, revenue_change_pct: rev0 ? dRev / rev0 : 0,
       cogs_change: dCogs, opex_change: dOpex,
-      gross_margin_base: (rev0 - f.cogs * yrs) / rev0, gross_margin_new: rev1 ? (rev1 - f.cogs * yrs - dCogs) / rev1 : null,
-      ebit_base: ebit0, ebit_change: dEbit, op_margin_base: ebit0 / rev0, op_margin_new: rev1 ? ebit1 / rev1 : null,
+      gross_margin_base: rev0 ? (rev0 - f.cogs * yrs) / rev0 : null, gross_margin_new: rev1 ? (rev1 - f.cogs * yrs - dCogs) / rev1 : null,
+      ebit_base: ebit0, ebit_change: dEbit, op_margin_base: rev0 ? ebit0 / rev0 : null, op_margin_new: rev1 ? ebit1 / rev1 : null,
       ebitda_base: ebitda0, ebitda_new: ebitda1, cash_change: dCash, working_capital: -dAr - dInv + dAp,
       net_debt_base: nd0, net_debt_new: nd1,
       leverage_base: ebitda0 > 0 ? nd0 / ebitda0 * yrs : null, leverage_new: ebitda1 > 0 ? nd1 / ebitda1 * yrs : null,

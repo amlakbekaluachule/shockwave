@@ -99,6 +99,29 @@ def test_zero_shock_and_tiers():
     assert [(t["tier"], t["firms"]) for t in tiers] == [(1, ["MID"]), (2, ["SMALL"])]
 
 
+def test_propagate_raises_instead_of_truncating_silently():
+    # The geometric cycle needs ~40 rounds to fall below tol; a budget
+    # of 5 must fail loudly rather than return a truncated total that
+    # disagrees with the closed form.
+    W = np.zeros((3, 3))
+    W[0, 2], W[0, 1] = .3, .5
+    W[1, 2], W[1, 0] = .3, .5
+    net = Network(["A", "B", "C"], W, [1.0] * 3)
+    with pytest.raises(RuntimeError):
+        propagate(net, [Shock("C", -.2)], max_rounds=5)
+
+
+def test_dollar_impact_with_zero_revenue_firms():
+    # Deviations without dollars: the second-order share is undefined
+    # and reported as 0, not a ZeroDivisionError.
+    net = chain()
+    fins = {"MID": {**FIN, "revenue": 0.0}, "SMALL": {**FIN, "revenue": 0.0}}
+    out = dollar_impact(net, fins, [Shock("BIG", -.2)])
+    assert out["total_revenue_change"] == 0.0
+    assert out["second_order_share"] == 0.0
+    assert {r["ticker"] for r in out["companies"]} == {"MID", "SMALL"}
+
+
 def test_dollar_impact_splits_direct_and_indirect():
     net = chain()
     out = dollar_impact(net, {"MID": FIN, "SMALL": FIN}, [Shock("BIG", -.2)])

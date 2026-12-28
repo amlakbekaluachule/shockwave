@@ -94,7 +94,13 @@ def simulate(net: Network, shocks: list[Shock], p: Params = Params()) -> Paths:
         i, stop = net.index[sh.company], min(sh.quarters, T)
         level = max(0.0, 1.0 + sh.size)
         if sh.kind == "orders":
-            forced[:stop, i] = level
+            # Overlapping orders shocks on one firm: the largest cut wins
+            # in each quarter (the minimum forced level), which is what
+            # contagion._imposed assumes of the engine.  Last-in-list
+            # would make the result depend on shock ordering.
+            cur = forced[:stop, i]
+            forced[:stop, i] = np.where(np.isnan(cur), level,
+                                        np.minimum(cur, level))
         elif sh.kind == "demand":
             demand[:stop, i] *= level
         else:
@@ -164,10 +170,11 @@ def financials(fin: dict, sales: np.ndarray, orders: np.ndarray, inv: np.ndarray
     return {
         "revenue_base": rev0, "revenue_change": d_rev,
         "revenue_change_pct": d_rev / rev0 if rev0 else 0.0,
-        "gross_margin_base": (rev0 - f["cogs"] * yrs) / rev0,
+        "gross_margin_base": (rev0 - f["cogs"] * yrs) / rev0 if rev0 else None,
         "gross_margin_new": (rev1 - f["cogs"] * yrs - d_cogs) / rev1 if rev1 else None,
         "ebit_base": ebit0, "ebit_change": d_ebit,
-        "op_margin_base": ebit0 / rev0, "op_margin_new": ebit1 / rev1 if rev1 else None,
+        "op_margin_base": ebit0 / rev0 if rev0 else None,
+        "op_margin_new": ebit1 / rev1 if rev1 else None,
         "ebitda_base": ebitda0, "ebitda_new": ebitda1,
         "cash_change": d_cash, "working_capital": -d_ar - d_inv + d_ap,
         "net_debt_base": net_debt0, "net_debt_new": net_debt1,
