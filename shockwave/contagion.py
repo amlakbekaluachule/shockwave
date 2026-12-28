@@ -135,6 +135,14 @@ def propagate(net: Network, shocks: list[Shock], damping: float = 1.0,
         if np.abs(step).max() < tol:
             break
         rounds.append(step)
+    else:
+        # The iteration did not die out inside the round budget.  The
+        # truncated total would silently disagree with the closed form,
+        # so fail loudly instead -- the same contract as the engine's
+        # "did not settle" error.
+        raise RuntimeError(
+            f"contagion did not die out within {max_rounds} rounds; "
+            "raise max_rounds or lower the damping")
     rounds_arr = np.array(rounds)
     total = rounds_arr.sum(axis=0)
 
@@ -187,18 +195,20 @@ def dollar_impact(net: Network, fins: dict[str, dict], shocks: list[Shock],
             "rounds_to_90pct": _rounds_to(prop.rounds[:, i], 0.9),
         })
     rows.sort(key=lambda r: r["revenue_change"])
+    rev_total = sum(r["revenue_change"] for r in rows)
+    rev_direct = sum(r["direct_revenue_change"] for r in rows)
     return {
         "damping": damping,
         "shocked": prop.shocked,
         "rounds": int(prop.n_rounds),
         "per_round_revenue": [float(v) for v in per_round],
-        "total_revenue_change": float(sum(r["revenue_change"] for r in rows)),
-        "direct_revenue_change": float(sum(r["direct_revenue_change"] for r in rows)),
-        "indirect_revenue_change": float(
-            sum(r["revenue_change"] - r["direct_revenue_change"] for r in rows)),
-        "second_order_share": float(
-            1.0 - sum(r["direct_revenue_change"] for r in rows)
-            / sum(r["revenue_change"] for r in rows)) if rows else 0.0,
+        "total_revenue_change": float(rev_total),
+        "direct_revenue_change": float(rev_direct),
+        "indirect_revenue_change": float(rev_total - rev_direct),
+        # Firms can carry deviations but no dollars (zero revenue on
+        # file); the share is then undefined, not an error.
+        "second_order_share": float(1.0 - rev_direct / rev_total)
+        if rev_total else 0.0,
         "companies": rows,
     }
 

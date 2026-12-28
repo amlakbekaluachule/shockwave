@@ -134,6 +134,17 @@ def test_correlation_fattens_the_tail():
     assert tied["tail"]["revenue_loss"]["es95"] >= tied["tail"]["revenue_loss"]["var95"]
 
 
+def test_correlated_mc_rejects_mismatched_correlation_matrix():
+    # A matrix that is not one row/column per shock used to be accepted
+    # silently, its extra components ignored.
+    net, fins = shared_supplier()
+    shocks = [Shock("C1", -.2), Shock("C2", -.2)]
+    with pytest.raises(ValueError):
+        correlated_monte_carlo(net, fins, shocks, draws=5, rho=np.eye(3))
+    with pytest.raises(ValueError):
+        correlated_monte_carlo(net, fins, shocks, draws=5, rho=np.eye(1))
+
+
 def test_real_joint_shock_apple_and_microsoft():
     from shockwave.graph import build
     b = build("2026-12-26")
