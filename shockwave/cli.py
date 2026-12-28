@@ -12,6 +12,9 @@ Examples:
     python -m shockwave.cli --centrality
     python -m shockwave.cli --customer AAPL,MSFT --joint-tail 500
     python -m shockwave.cli --casebook
+    python -m shockwave.cli --customer AAPL --cut 20 --save-scenario apple20.json
+    python -m shockwave.cli --load-scenario apple20.json
+    python -m shockwave.cli --diff apple20.json apple30.json
 """
 from __future__ import annotations
 
@@ -25,6 +28,8 @@ from .centrality import centrality_table
 from .contagion import dollar_impact
 from .engine import Params, Shock, run
 from .graph import build, name
+from .persistence import (Scenario, diff_scenarios, load_scenario,
+                          run_scenario, save_scenario)
 from .scenarios import joint_tail_report
 from .vulnerability import rank as vulnerability_rank
 
@@ -75,6 +80,16 @@ def main(argv: list[str] | None = None) -> int:
                     help="copula correlation across customers for --joint-tail")
     ap.add_argument("--casebook", action="store_true",
                     help="print the historical casebook and exit")
+    ap.add_argument("--save-scenario", metavar="FILE",
+                    help="save the scenario described by the other flags "
+                         "to a JSON file and exit")
+    ap.add_argument("--scenario-name", metavar="NAME",
+                    help="name for --save-scenario (default: derived "
+                         "from the customers and cut)")
+    ap.add_argument("--load-scenario", metavar="FILE",
+                    help="run a scenario saved with --save-scenario")
+    ap.add_argument("--diff", nargs=2, metavar="FILE",
+                    help="diff two saved scenarios firm by firm")
     ap.add_argument("--top", type=int, default=12, help="rows to show")
     ap.add_argument("--json", action="store_true", help="machine-readable output")
     args = ap.parse_args(argv)
@@ -86,6 +101,56 @@ def main(argv: list[str] | None = None) -> int:
     b = build(ASOF)
     net, fins = b["net"], b["fins"]
     p = Params(theta=1.0 if args.severe else THETA, same_quarter=SAME_QUARTER)
+
+    if args.diff:
+        sa, sb = (load_scenario(f) for f in args.diff)
+        out = diff_scenarios(net, fins, sa, sb)
+        if args.json:
+            print(json.dumps(out, indent=2))
+            return 0
+        print(f"Scenario diff: {sb.name} minus {sa.name} "
+              "(negative = the second scenario hurts more)\n")
+        print(f"{'Company':<28}{'Revenue d':>12}{'Profit d':>12}{'Cash d':>12}")
+        for r in out["firms"][:args.top]:
+            if r["delta_revenue_change"] == 0 and r["delta_ebit_change"] == 0:
+                continue
+            print(f"{name(r['ticker']):<28}{money(r['delta_revenue_change']):>12}"
+                  f"{money(r['delta_ebit_change']):>12}"
+                  f"{money(r['delta_cash_change']):>12}")
+        t = out["totals"]
+        print(f"\nTotal: revenue {money(t['revenue_change'])}, "
+              f"profit {money(t['ebit_change'])}, cash {money(t['cash_change'])}")
+        return 0
+
+    if args.load_scenario:
+        sc = load_scenario(args.load_scenario)
+        result = run_scenario(net, fins, sc)
+        chose = {s.company for s in sc.shocks if s.kind == "orders"}
+        rows = sorted(((k, r) for k, r in result.items() if k not in chose
+                       and r["revenue_change"] < -5e4),
+                      key=lambda kv: kv[1]["revenue_change"])
+        if args.json:
+            print(json.dumps({
+                "scenario": sc.to_dict(),
+                "total": {"revenue_change": sum(r["revenue_change"] for _, r in rows),
+                          "ebit_change": sum(r["ebit_change"] for _, r in rows),
+                          "suppliers_hit": len(rows)},
+                "companies": [{"ticker": k, "name": name(k),
+                               "revenue_change": r["revenue_change"],
+                               "ebit_change": r["ebit_change"],
+                               "cash_change": r["cash_change"]}
+                              for k, r in rows]}, indent=2))
+            return 0
+        print(f"Scenario {sc.name!r} (saved against snapshot {sc.asof})\n")
+        print(f"{len(rows)} suppliers lose "
+              f"{money(-sum(r['revenue_change'] for _, r in rows))} of revenue "
+              f"in the first year.\n")
+        print(f"{'Company':<28}{'Revenue':>11}{'Of sales':>10}{'Profit':>11}{'Cash':>11}")
+        for k, r in rows[:args.top]:
+            print(f"{name(k):<28}{money(r['revenue_change']):>11}"
+                  f"{r['revenue_change_pct'] * 100:>9.1f}%"
+                  f"{money(r['ebit_change']):>11}{money(r['cash_change']):>11}")
+        return 0
 
     if args.vulnerability:
         rows = vulnerability_rank(net, fins)
@@ -149,6 +214,14 @@ def main(argv: list[str] | None = None) -> int:
             {net.ids[c] for c in range(len(net.ids)) if net.W[:, c].any()})), file=sys.stderr)
         return 2
     shocks = [Shock(c, -args.cut / 100, args.kind, args.quarters) for c in customers]
+
+    if args.save_scenario:
+        sc_name = args.scenario_name or (
+            "-".join(customers) + f"-{args.cut:g}pct-{args.kind}")
+        path = save_scenario(Scenario(sc_name, shocks, p, horizon=4, asof=ASOF),
+                             args.save_scenario)
+        print(f"saved scenario {sc_name!r} to {path}")
+        return 0
 
     if args.propagation:
         if args.kind != "orders":
