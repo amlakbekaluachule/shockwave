@@ -9,6 +9,7 @@ Examples:
     python -m shockwave.cli --customer AAPL --cut 20 --json
     python -m shockwave.cli --customer AAPL --propagation
     python -m shockwave.cli --vulnerability
+    python -m shockwave.cli --centrality
     python -m shockwave.cli --customer AAPL,MSFT --joint-tail 500
     python -m shockwave.cli --casebook
 """
@@ -20,6 +21,7 @@ import sys
 
 from .advanced import monte_carlo, sensitivity, systemic_ranking
 from .casebook import format_casebook
+from .centrality import centrality_table
 from .contagion import dollar_impact
 from .engine import Params, Shock, run
 from .graph import build, name
@@ -65,6 +67,8 @@ def main(argv: list[str] | None = None) -> int:
                     help="contagion damping for --propagation (0 to 1)")
     ap.add_argument("--vulnerability", action="store_true",
                     help="rank every firm by the composite vulnerability score")
+    ap.add_argument("--centrality", action="store_true",
+                    help="rank every firm by network centrality instead")
     ap.add_argument("--joint-tail", type=int, metavar="DRAWS",
                     help="joint shock: correlated Monte Carlo tail report")
     ap.add_argument("--rho", type=float, default=0.5,
@@ -100,6 +104,22 @@ def main(argv: list[str] | None = None) -> int:
         print(f"\nAll {len(rows)} firms with financials are scored; the full table "
               "is in the Excel model. The score ranks fragility, it is not a "
               "probability of distress.")
+        return 0
+
+    if args.centrality:
+        rows = centrality_table(net)
+        if args.json:
+            print(json.dumps(rows, indent=2))
+            return 0
+        print("Centrality: PageRank follows the money, eigenvector reads the "
+              "dense core,\nbetweenness counts the shock paths through a firm\n")
+        print(f"{'#':>3} {'Company':<28}{'PageRank':>9}{'Eigenvec.':>10}"
+              f"{'Between.':>9}")
+        for i, r in enumerate(rows[:args.top], 1):
+            print(f"{i:>3} {name(r['ticker']):<28}{r['pagerank']:>9.4f}"
+                  f"{r['eigenvector']:>10.3f}{r['betweenness']:>9.4f}")
+        print("\nCentrality is reported alongside the vulnerability score, "
+              "never blended into it:\nconnected is not the same as fragile.")
         return 0
 
     if args.ranking:
