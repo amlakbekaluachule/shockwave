@@ -37,6 +37,17 @@ is not cherry-picked in either direction:
   because Ultra Clean's other customers and end markets held up.  A
   model that only ever missed in one direction would be biased; this
   one is merely imprecise, and the casebook shows both signs.
+
+And a fourth, added later from the PC-slump tier of the same test:
+
+* **Intel (INTC), PC slump 2023.**  Model -4%, actual -24%.  The
+  model's only signal was the middle companies' sales (HP and Dell
+  fell about 14%), and Intel's named exposure to them was 31%, so it
+  predicted a glancing blow.  What actually happened is in the same
+  backtest file: HP's and Dell's *purchases* fell 18% and 21% --
+  the severe-theta mechanism again -- and Intel had no second engine
+  that year to offset the PC collapse.  The largest single miss in
+  the casebook, kept at full size.
 """
 from __future__ import annotations
 
@@ -49,6 +60,7 @@ CASES = [
     ("memory2023", "UCTT", "Ultra Clean in the 2023 memory slump"),
     ("memory2019", "ICHR", "Ichr in the 2019 equipment downturn"),
     ("memory2019", "UCTT", "Ultra Clean in 2019: the overestimate"),
+    ("pc2023", "INTC", "Intel in the 2023 PC slump"),
 ]
 
 
