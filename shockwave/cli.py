@@ -94,6 +94,22 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--json", action="store_true", help="machine-readable output")
     args = ap.parse_args(argv)
 
+    # Validate before building the network: a cut outside [0, 100]
+    # percent used to be silently clamped by the engine to a 100%
+    # cut (or turned into a boost), and a negative duration sliced
+    # the shock onto all but the last quarters.
+    if not 0.0 <= args.cut <= 100.0:
+        print(f"--cut must lie between 0 and 100 percent, got {args.cut:g}",
+              file=sys.stderr)
+        return 2
+    if args.quarters < 1:
+        print(f"--quarters must be at least 1, got {args.quarters}",
+              file=sys.stderr)
+        return 2
+    if args.top < 1:
+        print(f"--top must be at least 1, got {args.top}", file=sys.stderr)
+        return 2
+
     if args.casebook:
         print(format_casebook())
         return 0
@@ -262,11 +278,13 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Point estimate: revenue {money(rep['point_estimate']['revenue_change'])}, "
               f"interaction {money(rep['point_estimate']['interaction']['revenue_change'])}")
         print(f"Median draw:     revenue {money(rep['median'])}")
-        print(f"VaR 95:          loss {money(-t['var95'])}   "
-              f"expected shortfall 95: {money(-t['es95'])}")
-        print(f"VaR 99:          loss {money(-t['var99'])}   "
-              f"expected shortfall 99: {money(-t['es99'])}")
-        print(f"Worst draw:      loss {money(-t['max'])}")
+        # tail_metrics states losses as positive numbers; negating
+        # them here printed "loss -$7.2B" for a $7.2B loss.
+        print(f"VaR 95:          loss {money(t['var95'])}   "
+              f"expected shortfall 95: {money(t['es95'])}")
+        print(f"VaR 99:          loss {money(t['var99'])}   "
+              f"expected shortfall 99: {money(t['es99'])}")
+        print(f"Worst draw:      loss {money(t['max'])}")
         return 0
 
     result = run(net, fins, shocks, p)

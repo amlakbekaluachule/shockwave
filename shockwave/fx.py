@@ -34,6 +34,8 @@ ignores the currency mix of the firm's costs, and says so.
 """
 from __future__ import annotations
 
+import math
+
 from .advanced import _orders_customers
 from .engine import Network, Params, Shock, run
 
@@ -43,6 +45,9 @@ def _weighted_move(ticker: str, exposures: dict[str, dict[str, float]],
     shares = exposures.get(ticker, {})
     total = 0.0
     for ccy, share in shares.items():
+        if not math.isfinite(share):
+            raise ValueError(f"{ticker}: revenue share for {ccy} "
+                             "must be finite")
         if share < 0:
             raise ValueError(f"{ticker}: negative revenue share for {ccy}")
         total += share
@@ -70,6 +75,8 @@ def fx_adjust(net: Network, fins: dict[str, dict], shocks: list[Shock],
     moves = dict(moves or {})
     exposures = dict(exposures or {})
     for ccy, move in moves.items():
+        if not math.isfinite(move):
+            raise ValueError(f"{ccy}: currency move must be finite")
         if move <= -1.0:
             raise ValueError(f"{ccy}: a currency cannot fall more than "
                              "100% against the dollar")

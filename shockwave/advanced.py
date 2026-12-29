@@ -187,7 +187,17 @@ def leontief(net: Network) -> np.ndarray:
     inverse sums every direct and indirect path from c to each supplier.
     """
     n = len(net.ids)
-    return np.linalg.solve(np.eye(n) - net.W, np.eye(n))
+    try:
+        return np.linalg.solve(np.eye(n) - net.W, np.eye(n))
+    except np.linalg.LinAlgError:
+        # I - W is singular exactly when a closed loop of firms names
+        # each other for 100% of revenue: influence circulates for ever
+        # and the all-paths total is infinite, not a number.  Say that
+        # instead of handing callers a raw linear-algebra error.
+        raise ValueError(
+            "the Leontief inverse does not exist for this network: "
+            "a closed loop of firms whose named shares sum to 100% "
+            "makes all-paths influence unbounded") from None
 
 
 def systemic_ranking(net: Network, fins: dict[str, dict], cut: float = 0.20,
