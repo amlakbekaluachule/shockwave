@@ -57,6 +57,15 @@ def joint(net: Network, fins: dict[str, dict], shocks: list[Shock],
     if len(shocks) < 2:
         raise ValueError("a joint shock needs at least two shocks; "
                          "use engine.run for a single customer")
+    companies = [s.company for s in shocks]
+    if len(set(companies)) != len(companies):
+        # The standalone table is keyed by company, so a repeated
+        # company would be counted once in the sum of the parts while
+        # the engine merges the duplicates (largest cut wins) -- the
+        # "interaction" would be an artefact of the bookkeeping, not
+        # of the model.  One shock per company is the joint question.
+        raise ValueError("a joint shock needs one shock per company; "
+                         f"got {companies}")
     combined = run(net, fins, shocks, p, horizon)
     out = {"total": _totals(combined, _orders_customers(shocks)),
            "companies": combined, "standalone": {}, "interaction": {}}
@@ -91,6 +100,9 @@ def tail_metrics(losses: np.ndarray | list[float]) -> dict:
     a = np.sort(np.asarray(losses, float))
     if a.size == 0:
         raise ValueError("no draws")
+    if not np.isfinite(a).all():
+        raise ValueError("losses must be finite; a NaN draw would "
+                         "silently poison every tail figure")
     out: dict[str, float] = {}
     for level in (0.95, 0.99):
         var = float(np.percentile(a, level * 100))

@@ -82,8 +82,12 @@ class Scenario:
                                                  Params().same_quarter)),
                         quarters=int(p.get("quarters", Params().quarters)),
                         propagate=bool(p.get("propagate", True)))
+        horizon = int(d.get("horizon", 4))
+        if horizon < 1:
+            raise ValueError(
+                f"scenario horizon must be at least 1 quarter, got {horizon}")
         return cls(name=str(d["name"]), shocks=shocks, params=params,
-                   horizon=int(d.get("horizon", 4)), asof=d.get("asof"))
+                   horizon=horizon, asof=d.get("asof"))
 
 
 def save_scenario(scenario: Scenario, path: str | Path) -> Path:

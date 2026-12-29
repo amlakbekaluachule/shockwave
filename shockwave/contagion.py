@@ -122,6 +122,10 @@ def propagate(net: Network, shocks: list[Shock], damping: float = 1.0,
     """
     if not 0.0 <= damping <= 1.0:
         raise ValueError("damping must lie in [0, 1]")
+    if max_rounds < 1:
+        raise ValueError(f"max_rounds must be at least 1, got {max_rounds!r}")
+    if tol <= 0:
+        raise ValueError(f"tol must be positive, got {tol!r}")
     u, shocked_names = _imposed(net, shocks)
     n = len(net.ids)
     mask = np.ones(n)
@@ -130,12 +134,20 @@ def propagate(net: Network, shocks: list[Shock], damping: float = 1.0,
     first = net.W @ u
     rounds = [first]
     step = first
+    # With damping = 0 every later round is exactly zero, so the
+    # iteration has died out by construction; without this case a
+    # max_rounds of 1 reported "did not die out" for a shock that
+    # provably goes nowhere after round 1.
+    died_out = damping == 0.0
     for _ in range(max_rounds - 1):
+        if died_out:
+            break
         step = damping * (net.W @ (mask * step))
         if np.abs(step).max() < tol:
+            died_out = True
             break
         rounds.append(step)
-    else:
+    if not died_out:
         # The iteration did not die out inside the round budget.  The
         # truncated total would silently disagree with the closed form,
         # so fail loudly instead -- the same contract as the engine's
