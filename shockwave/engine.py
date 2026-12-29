@@ -17,6 +17,7 @@ web/engine.js is a line-by-line port; tests/test_parity.py keeps them equal.
 """
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -44,6 +45,21 @@ class Params:
     quarters: int = 8
     propagate: bool = True    # False = direct customers only (used as a baseline)
 
+    def __post_init__(self):
+        # Both rates are shares, so [0, 1] is their meaning, not a tuning
+        # choice: theta = 1 is the CLI's "severe" stock dumping, and a
+        # same_quarter above 1 would have suppliers feel more than the
+        # whole cut in the quarter it lands.  Outside the range the
+        # fixed-point loop still runs and returns plausible-looking
+        # nonsense, so fail at construction instead.
+        if not math.isfinite(self.theta) or not 0.0 <= self.theta <= 1.0:
+            raise ValueError(f"theta must lie in [0, 1], got {self.theta!r}")
+        if not math.isfinite(self.same_quarter) or not 0.0 <= self.same_quarter <= 1.0:
+            raise ValueError(
+                f"same_quarter must lie in [0, 1], got {self.same_quarter!r}")
+        if self.quarters < 1:
+            raise ValueError(f"quarters must be at least 1, got {self.quarters!r}")
+
 
 @dataclass
 class Shock:
@@ -57,6 +73,18 @@ class Shock:
     kind: str = "orders"
     quarters: int = 4
 
+    def __post_init__(self):
+        if not math.isfinite(self.size):
+            raise ValueError(f"shock size must be finite, got {self.size!r}")
+        if self.kind not in ("orders", "demand"):
+            raise ValueError(f"unknown shock kind {self.kind!r}")
+        # A negative duration is not "no shock": simulate slices
+        # [:stop] with stop < 0, which silently applies the shock to
+        # all but the last |stop| quarters.  Zero is the honest no-op.
+        if self.quarters < 0:
+            raise ValueError(
+                f"shock quarters must be at least 0, got {self.quarters!r}")
+
 
 @dataclass
 class Network:
@@ -69,6 +97,27 @@ class Network:
         self.index = {k: i for i, k in enumerate(self.ids)}
         self.W = np.asarray(self.W, float)
         self.inv_quarters = np.asarray(self.inv_quarters, float)
+        n = len(self.ids)
+        if len(self.index) != n:
+            raise ValueError("company ids must be unique")
+        if self.W.shape != (n, n):
+            raise ValueError(
+                f"W must be a square matrix over the {n} companies, "
+                f"got shape {self.W.shape}")
+        if self.inv_quarters.shape != (n,):
+            raise ValueError(
+                f"inv_quarters must have one entry per company ({n}), "
+                f"got shape {self.inv_quarters.shape}")
+        # NaN fails every comparison below (it is neither < 0 nor part
+        # of a total > 1), so without a finiteness check one bad share
+        # in the filings data would turn every result NaN instead of
+        # failing here, where the bad input is.
+        if not np.isfinite(self.W).all():
+            raise ValueError("revenue shares must be finite")
+        if not np.isfinite(self.inv_quarters).all():
+            raise ValueError("inventory quarters must be finite")
+        if (self.inv_quarters < 0).any():
+            raise ValueError("inventory quarters cannot be negative")
         if (self.W < 0).any():
             raise ValueError("revenue shares cannot be negative")
         totals = self.W.sum(axis=1)
@@ -147,6 +196,11 @@ def financials(fin: dict, sales: np.ndarray, orders: np.ndarray, inv: np.ndarray
     `fin` holds annual figures plus tax_rate and the two cost elasticities:
     cogs_beta = 0.8 means a 10% sales drop lowers cost of sales by 8%.
     """
+    if horizon < 1:
+        # h would be 0: the change sums are empty (zero) but the
+        # working-capital lines read sales[h - 1] = sales[-1], the
+        # *last* quarter, so cash would move on a zero-length horizon.
+        raise ValueError(f"horizon must be at least 1 quarter, got {horizon!r}")
     f = {k: float(fin.get(k) or 0.0) for k in FIN_FIELDS}
     h = min(horizon, len(sales))
     ds, yrs = sales[:h] - 1.0, h / 4
@@ -190,6 +244,8 @@ def financials(fin: dict, sales: np.ndarray, orders: np.ndarray, inv: np.ndarray
 
 def attribute(net: Network, paths: Paths, supplier: str, horizon: int = 4) -> dict[str, float]:
     """Split a supplier's sales change (as a fraction of its sales) by customer."""
+    if horizon < 1:
+        raise ValueError(f"horizon must be at least 1 quarter, got {horizon!r}")
     i = net.index[supplier]
     h = min(horizon, len(paths.felt))
     parts = net.W[i] * (paths.felt[:h] - 1.0).mean(axis=0)
@@ -198,6 +254,8 @@ def attribute(net: Network, paths: Paths, supplier: str, horizon: int = 4) -> di
 
 def run(net: Network, fins: dict[str, dict], shocks: list[Shock],
         p: Params = Params(), horizon: int = 4) -> dict[str, dict]:
+    if horizon < 1:
+        raise ValueError(f"horizon must be at least 1 quarter, got {horizon!r}")
     paths = simulate(net, shocks, p)
     direct = simulate(net, shocks, Params(p.theta, p.same_quarter, p.quarters, False))
     # A company that cuts orders by choice also carries less stock, which is not
